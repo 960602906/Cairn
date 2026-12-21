@@ -6,8 +6,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent }
 import { useTranslation } from 'react-i18next'
 import type { RunView } from '@cairn/core'
 import type { AgentDefinitionRef, ModelRef, SessionStatus, SkillSummary } from '@cairn/protocol'
-import { availableAgents } from './agents/AgentPicker.js'
-import { agentName } from './agents/model.js'
 import { RestoreDialog, useCanRestore, type RestoreTarget } from './Checkpoints.js'
 import { CommandHelpDialog } from './CommandHelp.js'
 import {
@@ -15,12 +13,7 @@ import {
   saveAttachment,
   type PendingAttachment,
 } from './composer-attachments.js'
-import {
-  matchCommandArg,
-  parseComposerCommand,
-  parseGoalCommand,
-  SETTINGS_SECTIONS,
-} from './composer-commands.js'
+import { parseComposerCommand } from './composer-commands.js'
 import {
   availableCommands,
   commandPanel,
@@ -38,18 +31,18 @@ import { lastTurnTarget, MAX_TEXTAREA_HEIGHT, type CommandNotice } from './compo
 export { lastTurnTarget } from './composer-model.js'
 import { ComposerCommandList } from './ComposerCommandList.js'
 import { useMentionMenu } from './ComposerMentions.js'
-import { DEFAULT_PERMISSION_MODE, ModeMenu, PERMISSION_MODES } from './composer/ModeMenu.js'
-import { useComposerDraft } from './composer/useComposerDraft.js'
+import { DEFAULT_PERMISSION_MODE, ModeMenu } from './composer/ModeMenu.js'
 import { completeSlashCommand, slashSend } from './composer/prepare-slash-command.js'
+import { runBuiltinComposerCommand } from './composer/run-builtin-command.js'
+import { SideQuestionPopover } from './composer/SideQuestionPopover.js'
+import { useComposerDraft } from './composer/useComposerDraft.js'
 import { useComposerInsert } from './composer/useComposerInsert.js'
 import { usePromptSuggestion } from './composer/usePromptSuggestion.js'
+import { useSideQuestion } from './composer/useSideQuestion.js'
 import { useSlashCommands } from './composer/useSlashCommands.js'
-import { formatCompactTokens } from './format.js'
 import { onIdle } from './idle.js'
 import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
-import { enabledModelChoices, modelLabels } from './model-labels.js'
 import { ModelPicker } from './ModelPicker.js'
-import { rememberRecentModel } from './recent-models.js'
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 import { useSessionStore } from './store-context.js'
@@ -254,7 +247,9 @@ export function Composer({
   const filteredCommands = commandPanelOpen ? panel.filtered : []
   const activeCommandIndex = panel.activeIndex
 
+  const sideQuestion = useSideQuestion(sessionId)
   const suggestionBlocked =
+    sideQuestion.open ||
     text !== '' ||
     attachments.length > 0 ||
     planMode ||
@@ -475,185 +470,48 @@ export function Composer({
       textarea.current?.focus()
       return
     }
-    let keepFocus = true
-    switch (command.id) {
-      case 'plan':
-        if (args === '') {
-          setPlanMode((on) => !on)
-        } else {
-          await sendCommandPrompt(`/plan ${args}`, () =>
-            sendPrompt(args, 'plan', {
-              ...referencesOf(args),
-              attachments: pendingAttachments,
-            }),
-          )
-        }
-        break
-      case 'goal': {
-        const action = parseGoalCommand(args)
-        if (action.action === 'toggle') {
-          setGoalMode((on) => !on)
-          break
-        }
-        await sendCommandPrompt(`/goal ${action.prompt}`, () =>
-          sendGoalPrompt(action.prompt, pendingAttachments),
-        )
-        break
-      }
-      case 'model': {
-        const choice =
-          args === ''
-            ? undefined
-            : matchCommandArg(args, enabledModelChoices(providers), (item) => [
-                item.name,
-                item.ref.modelId,
-                `${item.provider}${item.name}`,
-              ])
-        if (choice === undefined) {
-          if (args !== '')
-            showNotice('composer.command.model.notFound', 'muted', 'model', { query: args })
-          setModelMenuOpen(true)
-          keepFocus = false
-        } else {
-          rememberRecentModel(choice.ref)
-          await setSessionModel(sessionId, choice.ref)
-          showNotice('composer.command.model.switched', 'ok', 'model', { name: choice.name })
-        }
-        break
-      }
-      case 'help':
-        setHelpOpen(true)
-        keepFocus = false
-        break
-      case 'agent': {
-        if (args === '') {
-          setAgentPickerOpen(true)
-          keepFocus = false
-          break
-        }
-        const choice = matchCommandArg(args, availableAgents(agents), (item) => [
-          item.name['zh-CN'] ?? '',
-          item.name['en-US'] ?? '',
-          item.agentId,
-        ])
-        if (choice === undefined) {
-          showNotice('composer.command.agent.notFound', 'muted', 'agent', { query: args })
-          break
-        }
-        const switched = await setSessionAgent(sessionId, {
-          id: choice.agentId,
-          version: choice.version,
-        })
-        showNotice(
-          switched ? 'composer.command.agent.switched' : 'composer.command.agent.switchFailed',
-          switched ? 'ok' : 'muted',
-          'agent',
-          { name: agentName(choice, i18n.language) },
-        )
-        break
-      }
-      case 'permissions': {
-        if (args === '') {
-          setModeMenuOpen(true)
-          keepFocus = false
-          break
-        }
-        const mode = matchCommandArg(args, PERMISSION_MODES, (item) => [
-          item,
-          t(`composer.permission.${item}`),
-        ])
-        if (mode === undefined) {
-          showNotice('composer.command.permissions.notFound', 'muted', 'permissions', {
-            query: args,
-          })
-          break
-        }
-        const saved = await updateSettings({ permissionMode: mode })
-        showNotice(
-          saved === undefined
-            ? 'composer.command.permissions.switchFailed'
-            : 'composer.command.permissions.switched',
-          saved === undefined ? 'muted' : 'ok',
-          'permissions',
-          { mode: t(`composer.permission.${mode}`) },
-        )
-        break
-      }
-      case 'context':
-        setContextOpen(true)
-        keepFocus = false
-        break
-      case 'status': {
-        const current =
-          agent === undefined ? undefined : agents.find((item) => item.agentId === agent.id)
-        showNotice('composer.command.status', 'muted', 'status', {
-          model: modelLabels(model, providers).full ?? t('composer.model.none'),
-          agent:
-            agent === undefined
-              ? t('composer.agent.default')
-              : current === undefined
-                ? agent.id
-                : agentName(current, i18n.language),
-          permission: t(`composer.permission.${permissionMode}`),
-          context:
-            contextTokens === undefined
-              ? t('composer.context.noUsage')
-              : formatCompactTokens(contextTokens),
-        })
-        break
-      }
-      case 'stop':
-        await abort()
-        break
-      case 'compact': {
-        const compacted = await compactNow()
-        if (compacted === undefined) restore()
-        break
-      }
-      case 'undo':
-        setRestoreTarget(undoTarget)
-        keepFocus = false
-        break
-      case 'new':
-      case 'clear':
-        onNewChat?.()
-        keepFocus = false
-        break
-      case 'rename': {
-        if (args === '') {
-          restore()
-          showNotice('composer.command.rename.missing', 'muted', 'rename')
-          break
-        }
-        const renamed = await renameSession(sessionId, args)
-        if (renamed) showNotice('composer.command.rename.done', 'ok', 'rename', { title: args })
-        else {
-          restore()
-          showNotice('composer.command.rename.failed', 'muted', 'rename')
-        }
-        break
-      }
-      case 'search':
-        onOpenSearch?.()
-        keepFocus = false
-        break
-      case 'settings':
-      case 'mcp':
-      case 'skills':
-      case 'providers': {
-        const section =
-          command.settings ??
-          (args === ''
-            ? undefined
-            : matchCommandArg(args, SETTINGS_SECTIONS, (id) => [id, ts(`section.${id}.title`)]))
-        onOpenSettings?.(section ?? 'general')
-        keepFocus = false
-        break
-      }
-      default:
-        if (command.panel !== undefined) onOpenPanel?.(command.panel)
-        keepFocus = false
-    }
+    const keepFocus = await runBuiltinComposerCommand({
+      command,
+      args,
+      sessionId,
+      language: i18n.language,
+      t,
+      ts,
+      providers,
+      agents,
+      agent,
+      model,
+      permissionMode,
+      contextTokens,
+      undoTarget,
+      pendingAttachments,
+      referencesOf,
+      sideQuestion,
+      setPlanMode,
+      setGoalMode,
+      setModelMenuOpen,
+      setModeMenuOpen,
+      setAgentPickerOpen,
+      setContextOpen,
+      setHelpOpen,
+      setRestoreTarget,
+      sendCommandPrompt,
+      sendPrompt,
+      sendGoalPrompt,
+      setSessionModel,
+      setSessionThinkingLevel,
+      setSessionAgent,
+      updateSettings,
+      renameSession,
+      abort,
+      compactNow,
+      restore,
+      showNotice,
+      onOpenPanel,
+      onNewChat,
+      onOpenSettings,
+      onOpenSearch,
+    })
     if (keepFocus) textarea.current?.focus()
   }
 
@@ -772,6 +630,10 @@ export function Composer({
 
   return (
     <div ref={root}>
+      <SideQuestionPopover
+        state={sideQuestion}
+        onCloseRestoreFocus={() => textarea.current?.focus()}
+      />
       <div className="relative">
         {mention.list}
         {commandPanelOpen && (

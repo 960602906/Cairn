@@ -12,6 +12,8 @@ export type ComposerCommandId =
   | 'help'
   | 'plan'
   | 'goal'
+  | 'btw'
+  | 'effort'
   | 'model'
   | 'agent'
   | 'permissions'
@@ -36,7 +38,7 @@ export type ComposerCommandId =
 
 /** 指令后面能跟什么：没有参数、任务描述、会话标题、模型名、Agent 名、权限模式、设置分区名。 */
 export type ComposerCommandArgs =
-  'none' | 'text' | 'title' | 'model' | 'agent' | 'permission' | 'settings'
+  'none' | 'text' | 'title' | 'model' | 'effort' | 'agent' | 'permission' | 'settings'
 
 export interface ComposerCommandDefinition {
   readonly id: ComposerCommandId
@@ -57,6 +59,8 @@ export const COMPOSER_COMMANDS: readonly ComposerCommandDefinition[] = [
   { id: 'help', name: 'help', descriptionKey: 'composer.command.help.hint', args: 'none' },
   { id: 'plan', name: 'plan', descriptionKey: 'composer.command.plan.hint', args: 'text' },
   { id: 'goal', name: 'goal', descriptionKey: 'composer.command.goal.hint', args: 'text' },
+  { id: 'btw', name: 'btw', descriptionKey: 'composer.command.btw.hint', args: 'text' },
+  { id: 'effort', name: 'effort', descriptionKey: 'composer.command.effort.hint', args: 'effort' },
   { id: 'model', name: 'model', descriptionKey: 'composer.command.model.hint', args: 'model' },
   {
     id: 'agent',

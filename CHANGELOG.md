@@ -7,6 +7,9 @@
 
 ### Added
 
+- 无污染旁路提问与思考强度快捷指令（M15-01）：新增 `/btw [问题]` 斜杠指令与 `SideQuestionPopover` 浮层，基于当前会话有界只读快照调用辅助模型执行单轮无工具问答，支持主会话运行中随时提问、取消与一键复制，不写入主对话事件日志也不占用主上下文窗口（仅计入 `auxiliary: true` 辅助用量）；同步新增 `/effort <low|medium|high>` 思考强度快捷指令别名。
+  Ephemeral side questions and effort shortcut (M15-01): added `/btw [question]` and `SideQuestionPopover` above the composer to answer single-shot questions from a bounded read-only session snapshot via the auxiliary model—usable even while a turn is running, with cancel and copy support, zero main conversation event writes, and zero context-ring growth (counted only as `auxiliary: true` usage); also added `/effort <low|medium|high>` as a quick thinking-level command.
+
 - 确定性生命周期 Hooks 增强（M14 H-01～H-06）：新增 `stop`（轮次结束门禁，支持有限次续跑与硬上限 3 次熔断）与 `sessionStart`（首轮环境摘要注入，上限 4 KB）事件，兼容按事件分组配置与结构化 `matcher`；项目级 `.cairn/hooks.json` 升级为逐文件 SHA-256 哈希信任（迁移 `0047`），任意 1 字节改动即失效并在会话顶部弹出只读审查横幅；新增 `hook.started` / `hook.finished` 会话事件、工具时间线紧凑执行徽章与「设置 → 生命周期 Hooks」管理与试运行面板；写后 Hook 修改文件时同步刷新会话文件指纹。
   Deterministic lifecycle hooks enhancements (M14 H-01–H-06): added `stop` (pre-completion gate with bounded continuation and hard cap of 3) and `sessionStart` (first-turn summary injection capped at 4 KB) events, supporting versioned event-map configs and structured matchers; project `.cairn/hooks.json` now requires per-file SHA-256 hash trust (migration `0047`), invalidating on any single-byte edit with a read-only review banner in chat; added `hook.started` / `hook.finished` events, compact tool-timeline badges, a Settings → Lifecycle Hooks management & test-run panel, and `SessionFileState` fingerprint sync after post-tool edits.
 

@@ -2655,4 +2655,53 @@ describe('createRendererGateway: commands and lifecycle', () => {
     gateway.close()
     expect(promptSuggestions.stop).toHaveBeenCalled()
   })
+
+  it('routes side questions and cancellation, and registers all session command handlers', async () => {
+    const { registerSessionCommandHandlers } =
+      await import('./renderer-gateway-session-commands.js')
+    const handlers = new Map<string, (params: unknown) => unknown>()
+    const endpoint = {
+      handle: (name: string, fn: (params: unknown) => unknown) => {
+        handlers.set(name, fn)
+      },
+    }
+    const { client: fallbackClient } = setup()
+    // Without sideQuestions wired, gateway falls back to no_model and safe cancel
+    await expect(
+      fallbackClient.request('session.sideQuestion', {
+        sessionId: 's1',
+        requestId: 'sq-1',
+        question: 'What is this?',
+      }),
+    ).resolves.toEqual({ status: 'error', code: 'no_model' })
+    await expect(
+      fallbackClient.request('session.sideQuestion.cancel', { requestId: 'sq-1' }),
+    ).resolves.toEqual({})
+
+    const sideQuestions = {
+      ask: vi.fn(async () => ({ status: 'ok' as const, answer: '42' })),
+      cancel: vi.fn(),
+    }
+    registerSessionCommandHandlers(
+      endpoint as never,
+      commands as never,
+      promptSuggestions,
+      sideQuestions,
+    )
+    for (const [name, fn] of handlers) {
+      await fn({ sessionId: 's1', requestId: 'sq-2', question: 'Hi', turnId: 't1' })
+      expect(name).toBeTruthy()
+    }
+    registerSessionCommandHandlers(endpoint as never, commands as never, undefined, undefined)
+    await expect(
+      handlers.get('session.suggestPrompt')!({ sessionId: 's1', requestId: 'r0', turnId: 't0' }),
+    ).resolves.toEqual({ suggestion: null })
+    expect(handlers.get('session.suggestPrompt.cancel')!({ requestId: 'r0' })).toEqual({})
+    expect(sideQuestions.ask).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's1', requestId: 'sq-2', question: 'Hi' }),
+    )
+    expect(sideQuestions.cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'sq-2' }),
+    )
+  })
 })
