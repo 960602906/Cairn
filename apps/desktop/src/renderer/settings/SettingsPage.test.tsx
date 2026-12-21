@@ -156,6 +156,7 @@ describe('SettingsPage', () => {
       '模型供应商',
       '技能',
       'MCP 服务',
+      'Hooks',
       '记忆',
     ])
     expect(titles(groups[2]!)).toEqual(['权限与审批'])
@@ -178,6 +179,7 @@ describe('SettingsPage', () => {
     const sections = [
       ['已归档的对话', '已归档的对话'],
       ['定时任务', '定时任务'],
+      ['Hooks', 'Hooks'],
       ['记忆', '记忆'],
       ['关于 Cairn', '关于 Cairn'],
     ] as const

@@ -26,6 +26,12 @@ import {
   DELEGATION_DEFAULT_MAX_PARALLEL,
 } from '@cairn/protocol'
 import { BUILTIN_EXPERTS, BUILTIN_EXPERT_IDS } from './experts.js'
+import {
+  CREATE_HOOK_TOOL,
+  DELETE_HOOK_TOOL,
+  LIST_HOOKS_TOOL,
+  UPDATE_HOOK_TOOL,
+} from './hook-admin-tools.js'
 
 export * from './experts.js'
 
@@ -92,6 +98,26 @@ export const BUILTIN_TOOL_CATALOG: readonly BuiltinToolInfo[] = [
   {
     name: DELETE_AGENT_TOOL,
     description: 'Delete an unused custom Cairn agent.',
+    category: 'write',
+  },
+  {
+    name: LIST_HOOKS_TOOL,
+    description: 'List global and project lifecycle hooks for the current workspace.',
+    category: 'read',
+  },
+  {
+    name: CREATE_HOOK_TOOL,
+    description: 'Add a lifecycle hook to global or project hooks.json.',
+    category: 'write',
+  },
+  {
+    name: UPDATE_HOOK_TOOL,
+    description: 'Update one lifecycle hook by hookId.',
+    category: 'write',
+  },
+  {
+    name: DELETE_HOOK_TOOL,
+    description: 'Remove one lifecycle hook by hookId.',
     category: 'write',
   },
 ]

@@ -33,7 +33,7 @@ import { RunSnapshotInput } from '../inspect.js'
 import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
 import { DelegationPolicy } from '../delegation.js'
-import { HookConfigSchema } from '../hooks.js'
+import { HookAgentList, HookConfigSchema, HookPatchInput, HookWriteInput } from '../hooks.js'
 import { ActiveTaskList } from '../task-list.js'
 import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
 import { TeamPattern } from '../teams.js'
@@ -293,6 +293,11 @@ export const HostForMain = defineSide({
         /** 切换权限模式时一并下发（ADR-0048）；省略表示模式不变。 */
         permissionMode: PermissionMode.optional(),
       }),
+      result: z.object({}),
+    },
+    /** 运行中的宿主替换 Hook 配置（设置页开关或管理写操作之后由主进程推送）。 */
+    'host.hooks.reload': {
+      params: z.object({ hooks: z.array(HookConfigSchema) }),
       result: z.object({}),
     },
     /** 心跳：主进程定期请求，超时视为宿主卡死（架构 §21）。 */
@@ -720,6 +725,26 @@ export const MainForHost = defineSide({
     'host.agent.delete': {
       params: z.object({ agentId: Id }),
       result: z.object({}),
+    },
+    /** 用户生命周期 Hooks 管理（设置页 / Agent 工具）：查看不走审批，写操作由工具流水线审批。 */
+    'host.hooks.list': {
+      params: z.object({}),
+      result: HookAgentList,
+    },
+    'host.hooks.create': {
+      params: HookWriteInput,
+      result: HookAgentList,
+    },
+    'host.hooks.update': {
+      params: HookPatchInput,
+      result: HookAgentList,
+    },
+    'host.hooks.delete': {
+      params: z.object({
+        hookId: z.string().min(1).max(64),
+        fingerprint: z.string().min(1).max(128),
+      }),
+      result: HookAgentList,
     },
     /**
      * 计算隔离工作区中的改动集（M4-09，ADR-0031）：以工作区创建时的基线提交为准，与隔离目录

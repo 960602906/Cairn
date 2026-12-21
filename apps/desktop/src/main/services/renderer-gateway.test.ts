@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerAppHandlers } from './renderer-gateway-commands.js'
+import { registerAppHandlers, type HookCommands } from './renderer-gateway-commands.js'
 import {
   createSessionView,
   encodeSessionView,
@@ -121,6 +121,7 @@ let settings: SettingsCommands
 let credentials: CredentialCommands
 let providers: ProviderCommands
 let permissions: PermissionCommands
+let hooks: HookCommands
 let changes: ChangeCommands
 let checkpoints: CheckpointCommands
 let changeSets: ChangeSetCommands
@@ -382,6 +383,11 @@ function setup(
       createdAt: 1,
     })),
     delete: vi.fn(() => ({})),
+  }
+  hooks = {
+    list: vi.fn(() => ({ groups: [] })),
+    setEnabled: vi.fn(() => ({ groups: [] })),
+    revealFile: vi.fn(() => ({})),
   }
   changes = {
     list: vi.fn(() => ({ changes: [] })),
@@ -708,6 +714,7 @@ function setup(
     credentials,
     providers,
     permissions,
+    hooks,
     changes,
     checkpoints,
     hub: {
@@ -2451,6 +2458,30 @@ describe('createRendererGateway: commands and lifecycle', () => {
     expect(permissions.delete).toHaveBeenCalledWith({ ruleId: 'r1' })
   })
 
+  it('delegates hook settings requests to the hook service', async () => {
+    const { client } = setup()
+    await expect(client.request('hooks.list', { sessionId: 's1' })).resolves.toEqual({ groups: [] })
+    expect(hooks.list).toHaveBeenCalledWith({ sessionId: 's1' })
+    await expect(
+      client.request('hooks.setEnabled', {
+        sessionId: 's1',
+        hookId: 'global:1',
+        fingerprint: 'abc',
+        enabled: false,
+      }),
+    ).resolves.toEqual({ groups: [] })
+    expect(hooks.setEnabled).toHaveBeenCalledWith({
+      sessionId: 's1',
+      hookId: 'global:1',
+      fingerprint: 'abc',
+      enabled: false,
+    })
+    await expect(
+      client.request('hooks.revealFile', { sessionId: 's1', source: 'global' }),
+    ).resolves.toEqual({})
+    expect(hooks.revealFile).toHaveBeenCalledWith({ sessionId: 's1', source: 'global' })
+  })
+
   it('rejects invalid requests before they reach the session manager', async () => {
     setup()
     const pair = channelPair()
@@ -2550,6 +2581,7 @@ describe('createRendererGateway: commands and lifecycle', () => {
       credentials,
       providers,
       permissions,
+      hooks,
       changes,
       checkpoints,
       hub: {

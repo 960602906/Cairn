@@ -197,6 +197,7 @@ export interface SessionManager extends SessionCommands {
    * 给出 `sessionIds` 时只通知这些会话。失败交给 `onError`。
    */
   refreshPermissions(sessionIds?: readonly string[]): void
+  refreshHooks(sessionIds?: readonly string[]): void
   /**
    * 宿主启动时拿到的工具清单过期了（M3-09：MCP 服务连上、断开或停用）。空闲的宿主马上停止，
    * 忙着的等这一轮结束再停；下一次输入重新启动宿主，拿到新的清单。

@@ -13,7 +13,7 @@ import {
  */
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
-    expect(Object.keys(MainForRenderer.requests)).toHaveLength(191)
+    expect(Object.keys(MainForRenderer.requests)).toHaveLength(194)
     expect(Object.keys(MainForRenderer.events)).toHaveLength(16)
 
     for (const name of [
@@ -56,6 +56,9 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'skill.list',
       'hub.skills',
       'mcp.list',
+      'hooks.list',
+      'hooks.setEnabled',
+      'hooks.revealFile',
       'agent.list',
       'command.list',
       'command.subscribeOutput',

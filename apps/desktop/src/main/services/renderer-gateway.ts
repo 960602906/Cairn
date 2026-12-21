@@ -74,6 +74,7 @@ import type {
   InspectCommands,
   MemoryCommands,
   MessageCommands,
+  HookCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -100,6 +101,7 @@ export type {
   InspectCommands,
   MemoryCommands,
   MessageCommands,
+  HookCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -156,6 +158,8 @@ export interface RendererGatewayOptions {
   readonly providers: ProviderCommands
   /** 权限规则（M2-11）：列出、手动添加与删除。 */
   readonly permissions: PermissionCommands
+  /** 用户 Hooks（M13 Hooks 设置页）。 */
+  readonly hooks: HookCommands
   /** 改动记录（M1-08b）：列出与整文件撤销。 */
   readonly changes: ChangeCommands
   /** 检查点（M1-12c）：列出、预览与恢复。 */
@@ -245,7 +249,8 @@ function terminalUnavailable(): never {
 
 export function createRendererGateway(options: RendererGatewayOptions): RendererGateway {
   const { events, commands, projects, files, settings, credentials, providers } = options
-  const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
+  const { changes, checkpoints, approvals, questions, memories, permissions, hooks, skills, mcp } =
+    options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets, messages } = options
   const promptExpansionDeps = {
@@ -511,6 +516,9 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       endpoint.handle('permissions.list', (params) => permissions.list(params))
       endpoint.handle('permissions.add', (params) => permissions.add(params))
       endpoint.handle('permissions.delete', (params) => permissions.delete(params))
+      endpoint.handle('hooks.list', (params) => hooks.list(params))
+      endpoint.handle('hooks.setEnabled', (params) => hooks.setEnabled(params))
+      endpoint.handle('hooks.revealFile', (params) => hooks.revealFile(params))
       endpoint.handle('changes.list', (params) => changes.list(params))
       endpoint.handle('changes.revert', (params) => changes.revert(params))
       endpoint.handle('changes.revertHunk', (params) => changes.revertHunk(params))

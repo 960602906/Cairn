@@ -20,7 +20,12 @@ import {
   type SandboxPolicy,
   type SkillCatalogEntry,
 } from '@cairn/protocol'
-import { createAgentTools, createLoadSkillTool, createStartCommandTool } from '@cairn/tools'
+import {
+  createAgentTools,
+  createHookTools,
+  createLoadSkillTool,
+  createStartCommandTool,
+} from '@cairn/tools'
 import { registerMainFileTool } from './host-main-file-tools.js'
 import { registerWebTools } from './host-web-tools.js'
 import type { createTaskListProgress } from './task-list-progress.js'
@@ -90,6 +95,14 @@ export function registerRootTools(ctx: RootToolsContext): void {
     create: (input) => endpoint.request('host.agent.create', input),
     update: (input) => endpoint.request('host.agent.update', input),
     delete: (input) => endpoint.request('host.agent.delete', input),
+  })) {
+    registry.register(tool)
+  }
+  for (const tool of createHookTools({
+    list: () => endpoint.request('host.hooks.list', {}),
+    create: (input) => endpoint.request('host.hooks.create', input),
+    update: (input) => endpoint.request('host.hooks.update', input),
+    delete: (input) => endpoint.request('host.hooks.delete', input),
   })) {
     registry.register(tool)
   }

@@ -49,6 +49,16 @@ describe('tool timeline model', () => {
       }),
     ).toMatchObject({ object: 'BUILTIN.EXPLORER · find', plain: true })
     expect(describeToolCall('list_agents', { agentId: 'x' }, t)).toMatchObject({ object: 'x' })
+    expect(
+      describeToolCall('create_hook', { command: 'pnpm lint', source: 'global' }, t),
+    ).toMatchObject({
+      object: 'pnpm lint',
+      plain: true,
+    })
+    expect(describeToolCall('update_hook', { hookId: 'global:2' }, t)).toMatchObject({
+      object: 'global:2',
+      plain: true,
+    })
     expect(describeToolCall('custom_tool', { path: 'a.ts' }, t)).toMatchObject({
       action: 'custom_tool',
       object: 'a.ts',

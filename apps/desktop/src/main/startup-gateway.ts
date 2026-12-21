@@ -151,6 +151,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
         return {}
       },
     },
+    hooks: deps.hooks,
     changes,
     checkpoints,
     hub,

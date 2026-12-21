@@ -38,6 +38,8 @@ import {
 import { createStartupNotifications } from './startup-notifications.js'
 import { createStartupSmoke } from './startup-smoke.js'
 import { createStartupSupervisor } from './startup-supervisor.js'
+import { createHookAdminService } from './services/hook-admin-service.js'
+import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { createWindowStateService } from './services/window-state.js'
 import { followThemeSetting, registerWindowControls } from './window-chrome-main.js'
 import { hardenWebContents, restrictPermissions, type WebContentsLike } from './security.js'
@@ -401,7 +403,21 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
+const workspaceTrustForHooks = createWorkspaceTrustService({
+  storage,
+  safeMode: () => safeModeStatus.enabled,
+})
+const refreshHooksRef: { refresh?: (sessionIds?: readonly string[]) => void } = {}
+const hookAdmin = createHookAdminService({
+  globalFile: join(paths.root, 'hooks.json'),
+  storage,
+  workspaceTrust: workspaceTrustForHooks,
+  revealPath: (target) => shell.showItemInFolder(target),
+  safeMode: () => safeModeStatus.enabled,
+  onHooksChanged: (sessionId) => refreshHooksRef.refresh?.(sessionId ? [sessionId] : undefined),
+})
 const { supervisor, warmHost, disposeHost } = createStartupSupervisor({
+  hookAdmin,
   agents,
   agentsChangedRef,
   approvals,
@@ -482,6 +498,7 @@ const sessions = createSessionManager({
     return result.canceled ? undefined : result.filePath
   },
 })
+refreshHooksRef.refresh = (sessionIds) => sessions.refreshHooks(sessionIds)
 sessionMessages.attachAutoHandle(sessions, reportError)
 refreshIdleHosts = () => sessions.refreshTools()
 /** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
@@ -669,6 +686,19 @@ const gateway = createStartupGateway({
   memories: gatewayMemories,
   messages: sessionMessages.service,
   permissions,
+  hooks: {
+    list: (params: { sessionId?: string }) => hookAdmin.listSettings(params),
+    setEnabled: (params: {
+      sessionId?: string
+      hookId: string
+      fingerprint: string
+      enabled: boolean
+    }) => hookAdmin.setEnabled(params),
+    revealFile: (params: { sessionId?: string; source: 'global' | 'project' }) => {
+      hookAdmin.revealFile(params)
+      return {}
+    },
+  },
   projects,
   providerIcons,
   providerService,

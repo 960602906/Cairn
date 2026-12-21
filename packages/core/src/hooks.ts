@@ -81,6 +81,8 @@ export interface HookNotes {
 
 export interface HookBus {
   configs(): readonly HookConfig[]
+  /** 运行中替换配置（设置页或管理写操作之后由宿主刷新）。 */
+  setConfigs(configs: readonly HookConfig[]): void
   beforeToolCall(context: HookContext, signal: AbortSignalLike): Promise<HookGate>
   afterToolCall(context: HookContext, signal: AbortSignalLike): Promise<HookNotes>
   beforeTurn(context: HookContext, signal: AbortSignalLike): Promise<HookNotes>
@@ -149,7 +151,8 @@ export function decodeHookBytes(bytes: Uint8Array): string {
 }
 
 export function createHookBus(options: HookBusOptions): HookBus {
-  const { configs, runner } = options
+  let configs = [...options.configs]
+  const { runner } = options
   const sanitize = (value: string): string => String(redact(value, options.redactOptions ?? {}))
 
   const runMatching = async (
@@ -195,6 +198,9 @@ export function createHookBus(options: HookBusOptions): HookBus {
 
   return {
     configs: () => configs,
+    setConfigs(next) {
+      configs = [...next]
+    },
     async beforeToolCall(context, signal) {
       const { notes, denial } = await runMatching('beforeToolCall', context, signal)
       return denial === undefined

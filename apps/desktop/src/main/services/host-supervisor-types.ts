@@ -39,6 +39,9 @@ import type {
   WebSearchResponse,
   BrowserPreviewResult,
   HookConfig,
+  HookAgentList,
+  HookWriteInput,
+  HookPatchInput,
 } from '@cairn/protocol'
 import type { z } from 'zod'
 import type { ResolvedCredential } from '@cairn/core'
@@ -127,6 +130,7 @@ export interface HostHandle {
   abort(reason: 'user' | 'shutdown'): Promise<void>
   /** 重新汇总权限规则并交给宿主（`host.permissions.update`，M1-11b）：新增规则或切换模式之后调用。 */
   refreshPermissions(): Promise<void>
+  refreshHooks(): Promise<void>
   /** 立刻压缩上下文（M3-03）。宿主空闲时马上做；轮次还在跑时排到它结束之后。 */
   compact(): Promise<boolean>
   /** 请求宿主正常退出；超时后强制结束。重复调用返回同一个 Promise。 */
@@ -223,6 +227,15 @@ export interface HostSupervisorOptions {
    * Agent 管理（`list_agents` / `get_agent` / `create_agent` / `update_agent` / `delete_agent`）。
    * 内置只读、运行引用检查与校验由实现方负责；省略时报 `run.unsupported`。
    */
+  readonly hookAdmin?: {
+    list(sessionId: string): HookAgentList
+    create(sessionId: string, input: HookWriteInput): HookAgentList
+    update(sessionId: string, input: HookPatchInput): HookAgentList
+    delete(
+      sessionId: string,
+      input: { readonly hookId: string; readonly fingerprint: string },
+    ): HookAgentList
+  }
   readonly agentAdmin?: {
     list(input: {
       readonly includeArchived?: boolean | undefined

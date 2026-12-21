@@ -52,6 +52,7 @@ import {
   type RetryPolicy,
   type ResolvedModel,
   type RunSupervisor,
+  type HookBus,
   type ToolCheckpoints,
   type ToolRegistry,
 } from '@cairn/core'
@@ -235,6 +236,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
    * 拦截，但计划模式仍然只读。
    */
   let permissionMode: PermissionMode = 'ask'
+  let activeHookBus: HookBus | undefined
   const fullAccess = () => permissionMode === 'full-access'
   /** 完全访问时跳过这道守卫；计划模式的守卫不经过这里。 */
   const unlessFullAccess =
@@ -448,6 +450,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       effectiveSandbox,
       init.credential ? [init.credential.apiKey] : undefined,
     )
+    activeHookBus = hookBus
     const hookBase = hostHookBase(init)
     /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
     const rootPermissions = rootSandbox
@@ -791,6 +794,11 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   endpoint.handle('host.permissions.update', ({ rules, permissionMode: mode }) => {
     permissionRules = rules
     if (mode) permissionMode = mode
+    return {}
+  })
+
+  endpoint.handle('host.hooks.reload', ({ hooks }) => {
+    activeHookBus?.setConfigs(hooks)
     return {}
   })
 

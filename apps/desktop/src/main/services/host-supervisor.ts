@@ -402,6 +402,15 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
       endpoint.handle('host.agent.update', (input) => agentAdmin().update(input))
       endpoint.handle('host.agent.delete', (input) => agentAdmin().delete(input))
 
+      const hookAdmin = () => {
+        if (!options.hookAdmin) throw new RpcError(RunSupervisorErrorCode.Unsupported)
+        return options.hookAdmin
+      }
+      endpoint.handle('host.hooks.list', () => hookAdmin().list(sessionId))
+      endpoint.handle('host.hooks.create', (input) => hookAdmin().create(sessionId, input))
+      endpoint.handle('host.hooks.update', (input) => hookAdmin().update(sessionId, input))
+      endpoint.handle('host.hooks.delete', (input) => hookAdmin().delete(sessionId, input))
+
       endpoint.handle('host.command.start', async (input) => {
         if (!options.startCommand) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.startCommand(sessionId, {
@@ -647,6 +656,11 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
             rules: options.resolvePermissionRules(sessionId, init.agent),
             ...(permissionMode ? { permissionMode } : {}),
           })
+        },
+        async refreshHooks() {
+          if (state !== 'running' || !options.resolveHooks) return
+          const hooks = options.resolveHooks(sessionId)
+          await endpoint.request('host.hooks.reload', { hooks: hooks ? [...hooks] : [] })
         },
         exited,
         stop() {

@@ -55,6 +55,7 @@ function fakeHandle(init: HostInit, stopsCleanly = true): FakeHost {
     }),
     abort: vi.fn(async () => undefined),
     refreshPermissions: vi.fn(async () => undefined),
+    refreshHooks: vi.fn(async () => undefined),
     compact: vi.fn(async () => false),
     stop: vi.fn(() => {
       if (state === 'running') state = 'stopping'
@@ -944,6 +945,22 @@ describe('scheduling', () => {
     manager.refreshPermissions([ids[1]!])
     await flush()
     expect(hosts.map((h) => vi.mocked(h.refreshPermissions).mock.calls.length)).toEqual([1, 2])
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('asks running hosts to refresh their hook configs', async () => {
+    const { supervisor, hosts } = fakeSupervisor()
+    const onError = vi.fn()
+    const { manager } = setup(supervisor, { onError })
+    const ids = ['/a', '/b'].map((p) => manager.create({ projectPath: p }).sessionId)
+    for (const sessionId of ids) manager.prompt({ sessionId, content: text('go') })
+    await flush()
+    manager.refreshHooks()
+    expect(hosts.map((h) => vi.mocked(h.refreshHooks).mock.calls.length)).toEqual([1, 1])
+    vi.mocked(hosts[1]!.refreshHooks).mockRejectedValueOnce(new Error('gone'))
+    manager.refreshHooks([ids[1]!])
+    await flush()
+    expect(hosts.map((h) => vi.mocked(h.refreshHooks).mock.calls.length)).toEqual([1, 2])
     expect(onError).toHaveBeenCalled()
   })
 

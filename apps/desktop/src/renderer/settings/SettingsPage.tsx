@@ -14,6 +14,7 @@ import {
   Archive,
   Bot,
   Brain,
+  Webhook,
   CalendarClock,
   ChevronLeft,
   Cpu,
@@ -31,6 +32,7 @@ import { AgentsSettings } from './AgentsSettings.js'
 import { GeneralSettings } from './GeneralSettings.js'
 import { AboutSettings } from './AboutSettings.js'
 import { McpSettings } from './McpSettings.js'
+import { HooksSettings } from './HooksSettings.js'
 import { MemorySettings } from './MemorySettings.js'
 import { PermissionsSettings } from './PermissionsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
@@ -48,6 +50,7 @@ export type SettingsSection =
   | 'providers'
   | 'skills'
   | 'mcp'
+  | 'hooks'
   | 'memory'
   | 'permissions'
   | 'about'
@@ -77,6 +80,7 @@ const GROUPS: readonly {
       { id: 'providers', icon: <Cpu /> },
       { id: 'skills', icon: <SkillGlyph /> },
       { id: 'mcp', icon: <McpGlyph /> },
+      { id: 'hooks', icon: <Webhook /> },
       { id: 'memory', icon: <Brain /> },
     ],
   },
@@ -308,6 +312,7 @@ export function SettingsContent({
             <SkillsSettings onOpenPermissions={() => onNavigate?.('permissions')} />
           )}
           {section === 'mcp' && <McpSettings />}
+          {section === 'hooks' && <HooksSettings />}
           {section === 'memory' && <MemorySettings />}
           {section === 'permissions' && <PermissionsSettings />}
           {section === 'about' && <AboutSettings />}
