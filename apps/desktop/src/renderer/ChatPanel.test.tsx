@@ -563,6 +563,84 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(preview.textContent).toContain('new'))
   })
 
+  it('从改动列表点开的文件在切到没有它的分支后仍显示记录下来的 diff，预览时说明并可回到改动', async () => {
+    const { open, store, request } = setup({
+      history: HISTORY,
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'feature/other',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.read': () => {
+          throw new RpcError('fs.not_found')
+        },
+        'changes.content': () => ({
+          before: { kind: 'text', text: 'old\n' },
+          after: { kind: 'text', text: 'new\n' },
+        }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: { s1: [notesChange] },
+      }),
+    )
+    const list = screen.getByRole('list', { name: '消息' })
+    const turn = within(list).getByRole('region', { name: '本轮变更' })
+    await userEvent.click(within(turn).getByRole('button', { name: '在右侧查看全部改动' }))
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await userEvent.click(await within(panel).findByRole('button', { name: /notes\.txt/ }))
+    const region = await screen.findByRole('region', { name: '文件改动：notes.txt' })
+    await waitFor(() => expect(region.textContent).toContain('new'))
+    expect(region.textContent).toContain('old')
+    expect(request.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('radio', { name: '预览' }))
+    expect(await screen.findByText('当前分支没有这个文件')).toBeTruthy()
+    expect(screen.queryByText('找不到这个文件或目录')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '查看改动' }))
+    const back = await screen.findByRole('region', { name: '文件改动：notes.txt' })
+    await waitFor(() => expect(back.textContent).toContain('new'))
+  })
+
+  it('从文件树打开已干净提交的会话改动文件时仍显示当前源码', async () => {
+    const { open, store, request } = setup({
+      history: HISTORY,
+      handlers: {
+        'project.gitWorkingStatus': () => ({
+          isRepo: true,
+          currentBranch: 'main',
+          working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+          files: [],
+        }),
+        'fs.list': () => ({
+          entries: [{ path: 'notes.txt', name: 'notes.txt', kind: 'file', hidden: false }],
+          truncated: false,
+        }),
+        'fs.read': () => ({ content: { kind: 'text', text: 'committed content\n' } }),
+      },
+    })
+    await open()
+    installFileBridge(request)
+    act(() =>
+      store.setState({
+        projects: [{ projectId: 'p1', name: 'demo', path: '/work', createdAt: 1 }],
+        changes: { s1: [notesChange] },
+      }),
+    )
+    await showPanel()
+    const panel = screen.getByRole('dialog', { name: '会话信息' })
+    await userEvent.click(within(panel).getByRole('button', { name: '打开文件树' }))
+    await userEvent.click(await within(panel).findByText('notes.txt'))
+    const preview = await screen.findByRole('region', { name: '文件预览：notes.txt' })
+    await waitFor(() => expect(preview.textContent).toContain('committed content'))
+  })
+
   it('keeps line-targeted opens in preview even when the file has changes', async () => {
     const { open, store, request } = setup({
       history: mentionHistory('见 `src/notes.txt:12`'),

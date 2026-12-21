@@ -16,17 +16,63 @@ const i18n = createI18n('zh-CN')
 const REVEAL = i18n.t('session:fileTree.reveal')
 
 /** 文件视图由上层持有：测试里用一个小的受控包装模拟 ChatPanel 的 `fileModes`。 */
-function ControlledViewer(props: { readonly sessionId: string }) {
+function ControlledViewer(props: {
+  readonly sessionId: string
+  readonly path?: string
+  readonly view?: SessionView
+  readonly fromChanges?: boolean
+}) {
   const [mode, setMode] = useState<FileDiffMode>()
   return (
     <FileViewer
-      path="src/index.ts"
-      view={view}
+      path={props.path ?? 'src/index.ts'}
+      view={props.view ?? view}
       sessionId={props.sessionId}
+      {...(props.fromChanges === true ? { fromChanges: true } : {})}
       {...(mode === undefined ? {} : { mode })}
       onModeChange={(_path, next) => setMode(next)}
     />
   )
+}
+
+function renderControlled(
+  state: Record<string, unknown>,
+  props: {
+    readonly sessionId: string
+    readonly path?: string
+    readonly view?: SessionView
+    readonly fromChanges?: boolean
+  },
+) {
+  const store = createStore<Record<string, unknown>>(() => ({ ...baseState(), ...state }))
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <SessionStoreProvider store={store as never}>
+        <ControlledViewer {...props} />
+      </SessionStoreProvider>
+    </I18nextProvider>,
+  )
+}
+
+const sessionChange = (path: string, over: Record<string, unknown> = {}) => ({
+  changeId: `c-${path}`,
+  path,
+  kind: 'modify',
+  status: 'pending',
+  turnId: 't1',
+  hunks: [],
+  added: 1,
+  removed: 1,
+  createdAt: 1,
+  ...over,
+})
+
+/** 当前分支（或主目录）已经没有任何未提交改动。 */
+const cleanWorkingStatus = {
+  isRepo: true,
+  currentBranch: 'feature/other',
+  working: { staged: 0, unstaged: 0, untracked: 0, total: 0 },
+  files: [],
 }
 
 /** FileViewer 会读改动、改动集与撤销状态；测试替身给一份空的全量投影。 */
@@ -504,6 +550,196 @@ describe('FileViewer', () => {
       </I18nextProvider>,
     )
     expect(await screen.findByText('clean')).toBeTruthy()
+  })
+
+  it('从改动列表打开时，当前分支没有该文件也显示记录下来的 diff，不读磁盘', async () => {
+    const handler = installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') return cleanWorkingStatus
+      if (method === 'fs.read') throw new RpcError('fs.not_found')
+      return {}
+    })
+    renderControlled(
+      {
+        changes: { s1: [sessionChange('src/removed-on-branch.ts')] },
+        changeContent: async () => ({
+          before: { kind: 'text', text: 'old line\n' },
+          after: { kind: 'text', text: 'new line\n' },
+        }),
+      },
+      { sessionId: 's1', path: 'src/removed-on-branch.ts', fromChanges: true },
+    )
+    const region = await screen.findByRole('region', {
+      name: '文件改动：src/removed-on-branch.ts',
+    })
+    await waitFor(() => expect(region.textContent).toContain('new line'))
+    expect(region.textContent).toContain('old line')
+    await waitFor(() =>
+      expect(handler).toHaveBeenCalledWith(
+        'project.gitWorkingStatus',
+        expect.anything(),
+        undefined,
+      ),
+    )
+    // 工作区状态确认文件不在当前分支后，仍然停留在记录下来的改动上。
+    expect(screen.getByRole('region', { name: '文件改动：src/removed-on-branch.ts' })).toBeTruthy()
+    expect(handler.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+  })
+
+  it('从改动列表打开会话新建的文件：分支没有它时仍显示新增内容', async () => {
+    const handler = installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') return cleanWorkingStatus
+      if (method === 'fs.read') throw new RpcError('fs.not_found')
+      return {}
+    })
+    renderControlled(
+      {
+        changes: {
+          s1: [sessionChange('src/brand-new.ts', { kind: 'create', added: 2, removed: 0 })],
+        },
+        changeContent: async () => ({
+          after: { kind: 'text', text: 'brand new\nsecond line\n' },
+        }),
+      },
+      { sessionId: 's1', path: 'src/brand-new.ts', fromChanges: true },
+    )
+    const region = await screen.findByRole('region', { name: '文件改动：src/brand-new.ts' })
+    await waitFor(() => expect(region.textContent).toContain('brand new'))
+    expect(region.textContent).toContain('second line')
+    expect(handler.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+  })
+
+  it('独立 worktree 会话里只存在于 worktree 的新文件，从改动列表打开仍显示 diff', async () => {
+    const worktreeView: SessionView = {
+      ...view,
+      info: {
+        projectId: 'p1',
+        projectPath: 'C:\\work\\demo',
+        workspacePath: 'C:\\work\\demo\\.worktrees\\s1',
+        title: '预览',
+        model: undefined,
+        thinkingLevel: undefined,
+        team: undefined,
+        createdAt: 1,
+      },
+    }
+    const handler = installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') return cleanWorkingStatus
+      if (method === 'fs.read') throw new RpcError('fs.not_found')
+      return {}
+    })
+    renderControlled(
+      {
+        changes: {
+          s1: [sessionChange('src/worktree-only.ts', { kind: 'create', added: 1, removed: 0 })],
+        },
+        changeContent: async () => ({ after: { kind: 'text', text: 'only in worktree\n' } }),
+      },
+      {
+        sessionId: 's1',
+        path: 'src/worktree-only.ts',
+        view: worktreeView,
+        fromChanges: true,
+      },
+    )
+    const region = await screen.findByRole('region', { name: '文件改动：src/worktree-only.ts' })
+    await waitFor(() => expect(region.textContent).toContain('only in worktree'))
+    expect(handler.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+  })
+
+  it('当前分支仍有未提交改动时，从改动列表打开仍显示原来的 diff', async () => {
+    const handler = installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') {
+        return {
+          isRepo: true,
+          currentBranch: 'feature/other',
+          working: { staged: 0, unstaged: 1, untracked: 0, total: 1 },
+          files: [
+            {
+              path: 'src/still-dirty.ts',
+              kind: 'modify',
+              code: 'M',
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              added: 1,
+              removed: 1,
+            },
+          ],
+        }
+      }
+      if (method === 'fs.read') return { content: { kind: 'text', text: 'disk\n' } }
+      return {}
+    })
+    renderControlled(
+      {
+        changes: { s1: [sessionChange('src/still-dirty.ts')] },
+        changeContent: async () => ({
+          before: { kind: 'text', text: 'old line\n' },
+          after: { kind: 'text', text: 'new line\n' },
+        }),
+      },
+      { sessionId: 's1', path: 'src/still-dirty.ts', fromChanges: true },
+    )
+    const region = await screen.findByRole('region', { name: '文件改动：src/still-dirty.ts' })
+    await waitFor(() => expect(region.textContent).toContain('new line'))
+    expect(region.textContent).toContain('old line')
+    expect(handler.mock.calls.filter(([method]) => method === 'fs.read')).toHaveLength(0)
+  })
+
+  it('手动切到预览而当前分支没有这个文件时提示当前分支没有，并可回到改动', async () => {
+    const user = userEvent.setup()
+    installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') return cleanWorkingStatus
+      if (method === 'fs.read') throw new RpcError('fs.not_found')
+      return {}
+    })
+    renderControlled(
+      {
+        changes: { s1: [sessionChange('src/removed-on-branch.ts')] },
+        changeContent: async () => ({
+          before: { kind: 'text', text: 'old line\n' },
+          after: { kind: 'text', text: 'new line\n' },
+        }),
+      },
+      { sessionId: 's1', path: 'src/removed-on-branch.ts', fromChanges: true },
+    )
+    await screen.findByRole('region', { name: '文件改动：src/removed-on-branch.ts' })
+    await user.click(screen.getByRole('radio', { name: '预览' }))
+    expect(await screen.findByText('当前分支没有这个文件')).toBeTruthy()
+    expect(screen.getByText('可以回到「改动」，查看本会话记录下来的差异。')).toBeTruthy()
+    expect(screen.queryByText('找不到这个文件或目录')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '查看改动' }))
+    const back = await screen.findByRole('region', {
+      name: '文件改动：src/removed-on-branch.ts',
+    })
+    await waitFor(() => expect(back.textContent).toContain('new line'))
+  })
+
+  it('从文件树打开已干净提交的文件仍显示当前源码（#502），从改动列表打开同一文件则显示记录下来的 diff', async () => {
+    const state = {
+      changes: { s1: [sessionChange('src/already-committed.ts')] },
+      changeContent: async () => ({
+        before: { kind: 'text', text: 'recorded old\n' },
+        after: { kind: 'text', text: 'recorded new\n' },
+      }),
+    }
+    installBridge((method) => {
+      if (method === 'project.gitWorkingStatus') return cleanWorkingStatus
+      if (method === 'fs.read') return { content: { kind: 'text', text: 'current source\n' } }
+      return {}
+    })
+    renderControlled(state, { sessionId: 's1', path: 'src/already-committed.ts' })
+    expect(await screen.findByText('current source')).toBeTruthy()
+    cleanup()
+    renderControlled(state, {
+      sessionId: 's1',
+      path: 'src/already-committed.ts',
+      fromChanges: true,
+    })
+    const region = await screen.findByRole('region', {
+      name: '文件改动：src/already-committed.ts',
+    })
+    await waitFor(() => expect(region.textContent).toContain('recorded new'))
   })
 })
 

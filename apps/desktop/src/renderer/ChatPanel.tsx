@@ -117,10 +117,12 @@ export function ChatPanel({
     selectedChangeSetSessionId,
     fileLines,
     fileModes,
+    fileOrigins,
     activateTab,
     openPanel,
     openStructuredDetail,
     openFile,
+    openChangeFile,
     setFileMode,
     renameFileTabs,
     deleteFileTabs,
@@ -384,6 +386,7 @@ export function ChatPanel({
                   }
                   onOpenGoal={() => openPanel('progress')}
                   onOpenFile={openFile}
+                  onOpenChangeFile={openChangeFile}
                   onOpenStructuredDetail={openStructuredDetail}
                 />
                 <ApprovalList />
@@ -485,8 +488,10 @@ export function ChatPanel({
           onOpenPanel={openPanel}
           onActivateTab={activateTab}
           onOpenFile={openFile}
+          onOpenChangeFile={openChangeFile}
           fileLines={fileLines}
           fileModes={fileModes}
+          fileOrigins={fileOrigins}
           onFileModeChange={setFileMode}
           onFileRenamed={renameFileTabs}
           onFileDeleted={deleteFileTabs}

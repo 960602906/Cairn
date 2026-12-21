@@ -375,6 +375,7 @@ export function AssistantTurnTail({
   onOpenPlan,
   onOpenChanges,
   onOpenFile,
+  onOpenChangeFile,
   onOpenStructuredDetail,
   onOpenRun,
   readOnly,
@@ -394,6 +395,8 @@ export function AssistantTurnTail({
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  /** 从改动列表（本轮变更）点击文件：打开改动视图，显示记录下来的 diff。 */
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
   readonly readOnly: boolean
@@ -413,6 +416,7 @@ export function AssistantTurnTail({
           turnId={turnId}
           {...(onOpenChanges === undefined ? {} : { onOpen: () => onOpenChanges() })}
           {...(onOpenFile === undefined ? {} : { onOpenFile: (path: string) => onOpenFile(path) })}
+          {...(onOpenChangeFile === undefined ? {} : { onOpenChangeFile })}
         />
       )}
       {footer && (
