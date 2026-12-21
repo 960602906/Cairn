@@ -169,6 +169,25 @@ describe('TurnChanges', () => {
     expect(request).not.toHaveBeenCalledWith('changes.content', expect.anything())
   })
 
+  it('给了 onOpenChangeFile 时优先用它打开改动视图，不再展开行内 diff', async () => {
+    const { wrap, request } = setup()
+    const onOpenFile = vi.fn()
+    const onOpenChangeFile = vi.fn()
+    wrap(
+      <TurnChanges
+        sessionId="s1"
+        turnId="t1"
+        onOpenFile={onOpenFile}
+        onOpenChangeFile={onOpenChangeFile}
+      />,
+    )
+    await userEvent.click(rowButton(/^src\/a\.ts/))
+    expect(onOpenChangeFile).toHaveBeenCalledWith('src/a.ts')
+    expect(onOpenFile).not.toHaveBeenCalled()
+    expect(screen.queryByRole('figure')).toBeNull()
+    expect(request).not.toHaveBeenCalledWith('changes.content', expect.anything())
+  })
+
   it('只有一次改动时只读取一次内容；读取失败时说明', async () => {
     const { wrap, request } = setup({
       fail: { 'changes.content': new RpcError('changes.blob_missing') },
@@ -280,6 +299,15 @@ describe('SessionChangesPanel', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['src/a.ts+2 −1', 'src/new.ts新文件+2 −0', 'old.md+1 −1'])
+  })
+
+  it('点击文件交给 onOpenChangeFile 打开改动视图', async () => {
+    const { wrap } = setup()
+    const onOpenChangeFile = vi.fn()
+    wrap(<SessionChangesPanel sessionId="s1" onOpenChangeFile={onOpenChangeFile} />)
+    const panel = screen.getByRole('region', { name: '本会话的改动' })
+    await userEvent.click(within(panel).getByRole('button', { name: /^src\/new\.ts/ }))
+    expect(onOpenChangeFile).toHaveBeenCalledWith('src/new.ts')
   })
 
   it('没有改动时显示空状态', () => {

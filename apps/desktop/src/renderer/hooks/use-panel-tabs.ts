@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import type { SessionView } from '@cairn/core'
 import { proposedPlan } from '@cairn/core'
 import { pickDelegationRunId } from '../DelegationPanel.js'
-import { type FileDiffMode } from '../file-changes.js'
+import { type FileDiffMode, type FileOpenOrigin } from '../file-changes.js'
 import type { StructuredPayload } from '../StructuredReviewResult.js'
 import {
   fileTabId,
@@ -58,6 +58,8 @@ export function usePanelTabs({
   const [fileLines, setFileLines] = useState<Readonly<Record<string, number>>>({})
   /** 用户显式选择的文件视图；缺省时由文件是否有改动自动决定。 */
   const [fileModes, setFileModes] = useState<Readonly<Record<string, FileDiffMode>>>({})
+  /** 从改动列表打开的文件标签：显示记录下来的改动，不因当前分支没有该文件改去预览。 */
+  const [fileOrigins, setFileOrigins] = useState<Readonly<Record<string, FileOpenOrigin>>>({})
 
   /** 点击已打开标签：只切换，不重置当前选中项。 */
   const activateTab = useCallback((next: SessionTab) => {
@@ -113,6 +115,37 @@ export function usePanelTabs({
         else next[path] = 'preview'
         return next
       })
+      // 从文件树或其他入口打开当前文件：不再沿用改动列表的来源。
+      setFileOrigins((current) => {
+        if (current[path] === undefined) return current
+        const next = { ...current }
+        delete next[path]
+        return next
+      })
+    },
+    [activateTab, setPanelPreference],
+  )
+
+  /** 从改动列表打开文件：标记来源为改动并回到自动视图，默认显示记录下来的 diff。 */
+  const openChangeFile = useCallback(
+    (path: string) => {
+      activateTab(fileTabId(path))
+      setPanelPreference(true)
+      setFileLines((current) => {
+        if (current[path] === undefined) return current
+        const next = { ...current }
+        delete next[path]
+        return next
+      })
+      setFileModes((current) => {
+        if (current[path] === undefined) return current
+        const next = { ...current }
+        delete next[path]
+        return next
+      })
+      setFileOrigins((current) =>
+        current[path] === 'changes' ? current : { ...current, [path]: 'changes' },
+      )
     },
     [activateTab, setPanelPreference],
   )
@@ -149,6 +182,14 @@ export function usePanelTabs({
         }
         return modes
       })
+      setFileOrigins((current) => {
+        const origins: Record<string, FileOpenOrigin> = {}
+        for (const [path, origin] of Object.entries(current)) {
+          if (path !== from && !path.startsWith(`${from}/`)) origins[path] = origin
+          else origins[`${to}${path.slice(from.length)}`] = origin
+        }
+        return origins
+      })
       setPanelState((current) => {
         if (!isFileTab(current)) return current
         const path = fileTabPath(current)
@@ -180,6 +221,13 @@ export function usePanelTabs({
           if (key !== path && !key.startsWith(`${path}/`)) modes[key] = mode
         }
         return modes
+      })
+      setFileOrigins((current) => {
+        const origins: Record<string, FileOpenOrigin> = {}
+        for (const [key, origin] of Object.entries(current)) {
+          if (key !== path && !key.startsWith(`${path}/`)) origins[key] = origin
+        }
+        return origins
       })
       if (isFileTab(panel) && matches(panel)) {
         setPanelState(next[Math.min(Math.max(index, 0), next.length - 1)] ?? 'home')
@@ -226,6 +274,7 @@ export function usePanelTabs({
     setSelectedChangeSetSessionId(undefined)
     setStructuredPayload(undefined)
     setFileModes({})
+    setFileOrigins({})
     setTabs([])
     setPanelState('home')
     // 窄屏浮层打开时主聊天区是 inert；切会话后旧浮层没有意义，恢复成窄屏默认收起
@@ -264,10 +313,12 @@ export function usePanelTabs({
     selectedChangeSetSessionId,
     fileLines,
     fileModes,
+    fileOrigins,
     activateTab,
     openPanel,
     openStructuredDetail,
     openFile,
+    openChangeFile,
     setFileMode,
     renameFileTabs,
     deleteFileTabs,

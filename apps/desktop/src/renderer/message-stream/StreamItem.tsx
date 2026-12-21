@@ -60,6 +60,7 @@ export function Message({
   onOpenChanges,
   resolvePaths,
   onOpenFile,
+  onOpenChangeFile,
   onOpenStructuredDetail,
   onOpenRun,
   canEdit,
@@ -94,6 +95,7 @@ export function Message({
   readonly resolvePaths?:
     ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
 }) {
@@ -204,6 +206,7 @@ export function Message({
         onOpenPlan={onOpenPlan}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
+        onOpenChangeFile={onOpenChangeFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
         onOpenRun={onOpenRun}
         readOnly={readOnly}
@@ -238,6 +241,7 @@ export function ActivityGroupItem({
   onOpenPlan,
   onOpenChanges,
   onOpenFile,
+  onOpenChangeFile,
   onOpenStructuredDetail,
   onOpenRun,
   compactDelegation,
@@ -272,6 +276,7 @@ export function ActivityGroupItem({
   readonly onOpenPlan: (planId: string) => void
   readonly onOpenChanges?: ((changeSetId?: string) => void) | undefined
   readonly onOpenFile?: ((path: string, line?: number) => void) | undefined
+  readonly onOpenChangeFile?: ((path: string) => void) | undefined
   readonly onOpenStructuredDetail?: ((payload: StructuredPayload) => void) | undefined
   readonly onOpenRun?: ((runId: string) => void) | undefined
   readonly compactDelegation?: boolean | undefined
@@ -328,6 +333,7 @@ export function ActivityGroupItem({
         onOpenPlan={onOpenPlan}
         onOpenChanges={onOpenChanges}
         onOpenFile={onOpenFile}
+        onOpenChangeFile={onOpenChangeFile}
         onOpenStructuredDetail={onOpenStructuredDetail}
         onOpenRun={onOpenRun}
         readOnly={readOnly}
