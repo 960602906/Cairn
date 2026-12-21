@@ -47,6 +47,7 @@ export const MainForRenderer = defineSide({
     ...hooksRequests,
     ...runtimeRequests,
     ...githubRequests,
+    ...hooksRequests,
   },
   events: {
     ...sessionEvents,
@@ -74,6 +75,7 @@ export * from './app.js'
 export * from './approval.js'
 export * from './files.js'
 export * from './goal.js'
+export * from './hooks.js'
 export * from './inspect.js'
 export * from './integrations.js'
 export * from './hooks.js'

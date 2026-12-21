@@ -18,6 +18,7 @@ import type {
   MemoryEntryRecord,
   MemoryVectorRecord,
   PermissionRuleRecord,
+  ProjectHookTrustRecord,
   ProjectRecord,
   RunSnapshotRecord,
   ScheduledTaskRecord,
@@ -34,6 +35,8 @@ export interface MemoryState {
   projects: Map<string, ProjectRecord>
   /** 键为 `${projectId}\0${path}`，值为挂载时间。 */
   projectFolders: Map<string, number>
+  /** 键为 `${projectId}\0${configRelPath}`，值为项目 Hooks 哈希信任记录（M14 H-02）。 */
+  projectHookTrust: Map<string, ProjectHookTrustRecord>
   sessions: Map<string, SessionRecord>
   /** 会话列表头投影（M12-07）；与 `sessions` 同生命周期。 */
   sessionListHeads: Map<string, SessionListHeadRecord>
@@ -80,6 +83,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
   return {
     projects: new Map(state.projects),
     projectFolders: new Map(state.projectFolders),
+    projectHookTrust: new Map(state.projectHookTrust),
     sessions: new Map(state.sessions),
     sessionListHeads: new Map(state.sessionListHeads),
     providers: state.providers,

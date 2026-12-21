@@ -63,6 +63,7 @@ import { BackgroundCommandStatus } from './commands.js'
 import { SandboxExecution } from './sandbox.js'
 import { ReasoningEffort } from './providers.js'
 import { SessionTeamBinding } from './teams.js'
+import { HookDecisionSchema, HookEvent, HookScopeSchema } from './hooks.js'
 
 /** 事件信封的 schema 版本（架构 §7.1 `EventEnvelope.v`）。 */
 export const EVENT_SCHEMA_VERSION = 1 as const
@@ -622,6 +623,30 @@ const payloadSchemas = {
     stages: z.number().int().nonnegative(),
     skipped: z.array(z.string().min(1).max(200)).max(20),
     summary: z.string().max(4_000).optional(),
+  }),
+
+  // ---------- 生命周期 Hooks（M14 H-01） ----------
+
+  'hook.started': z.object({
+    hookExecutionId: Id,
+    hookId: z.string().min(1).max(200),
+    eventName: HookEvent,
+    scope: HookScopeSchema,
+    toolCallId: Id.optional(),
+    toolName: z.string().min(1).max(200).optional(),
+  }),
+  'hook.finished': z.object({
+    hookExecutionId: Id,
+    hookId: z.string().min(1).max(200),
+    eventName: HookEvent,
+    scope: HookScopeSchema,
+    decision: HookDecisionSchema,
+    durationMs: DurationMs,
+    exitCode: z.number().int().optional(),
+    reasonSummary: z.string().max(4_096).optional(),
+    toolCallId: Id.optional(),
+    toolName: z.string().min(1).max(200).optional(),
+    limitReached: z.boolean().optional(),
   }),
 } satisfies Record<string, z.ZodType>
 

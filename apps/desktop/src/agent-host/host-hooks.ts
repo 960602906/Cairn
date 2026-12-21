@@ -10,11 +10,12 @@ import {
   type HookBus,
   type HookConfig,
   type HookContext,
+  type HookLifecycleEvent,
   type HookRunner,
   type ToolFileChange,
   type ToolPipelineHooks,
 } from '@cairn/core'
-import { diffHunks, unifiedDiff } from '@cairn/tools'
+import { diffHunks, unifiedDiff, type SessionFileState } from '@cairn/tools'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -27,7 +28,14 @@ import {
   type SandboxRunner,
   type ShellInfo,
 } from '@cairn/shell'
-import type { SandboxCapability, SandboxPolicy, ShellPreference } from '@cairn/protocol'
+import {
+  EVENT_SCHEMA_VERSION,
+  EventTypes,
+  type SandboxCapability,
+  type SandboxPolicy,
+  type ShellPreference,
+  type UnsequencedEvent,
+} from '@cairn/protocol'
 
 export interface HostHookSandbox {
   readonly policy: SandboxPolicy
@@ -48,6 +56,59 @@ export interface HostHookOptions {
   readonly createSandboxRunnerImpl?:
     ((options: Parameters<typeof createSandboxRunner>[0]) => Promise<SandboxRunner>) | undefined
   readonly now?: (() => number) | undefined
+  /** 生命周期事件回调：转发为 `hook.started` / `hook.finished` 会话事件（M14 H-04）。 */
+  readonly onEvent?: ((event: HookLifecycleEvent) => void) | undefined
+}
+
+/** `SessionStart` Hook 注入首轮的最大字符数（≤ 4 KB）。 */
+export const MAX_SESSION_START_HOOK_CHARS = 4_096
+
+/** 将 HookBus 的生命周期回调适配为 `host.event` 发射器。 */
+export function createHostHookEventEmitter(
+  emitEvent: (event: UnsequencedEvent) => void,
+  sessionId: string,
+  getRunId: () => string,
+  now: () => number,
+): (event: HookLifecycleEvent) => void {
+  return (event) => {
+    const header = {
+      v: EVENT_SCHEMA_VERSION,
+      sessionId,
+      runId: getRunId(),
+      ts: now(),
+    }
+    if (event.kind === 'started') {
+      emitEvent({
+        ...header,
+        type: EventTypes.HOOK_STARTED,
+        payload: {
+          hookExecutionId: event.hookExecutionId,
+          hookId: event.hookId,
+          eventName: event.eventName,
+          scope: event.scope,
+          ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+          ...(event.toolName === undefined ? {} : { toolName: event.toolName }),
+        },
+      })
+      return
+    }
+    emitEvent({
+      ...header,
+      type: EventTypes.HOOK_FINISHED,
+      payload: {
+        hookExecutionId: event.hookExecutionId,
+        hookId: event.hookId,
+        eventName: event.eventName,
+        scope: event.scope,
+        decision: event.decision,
+        durationMs: event.durationMs,
+        ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }),
+        ...(event.reasonSummary === undefined ? {} : { reasonSummary: event.reasonSummary }),
+        ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+        ...(event.toolName === undefined ? {} : { toolName: event.toolName }),
+      },
+    })
+  }
 }
 
 /** 默认单条 Hook 超时（毫秒）；配置可覆盖，核心校验范围 100–60000。 */
@@ -140,6 +201,7 @@ function hookFileChange(before: FileSnapshot, after: FileSnapshot): ToolFileChan
 export function createHostToolPipelineHooks(
   bus: HookBus,
   base: HostHookContextBase,
+  fileState?: SessionFileState,
 ): ToolPipelineHooks {
   /** 同一组目标文件的写后 Hook 串行执行，避免并行 edit_file 引发格式化写冲突。 */
   const queues = new Map<string, Promise<unknown>>()
@@ -170,6 +232,9 @@ export function createHostToolPipelineHooks(
           const previous = beforeByPath.get(item.path)
           if (previous === undefined) return []
           const change = hookFileChange(previous, item)
+          if (change !== undefined && change.after !== undefined && fileState !== undefined) {
+            fileState.record(resolve(base.workspacePath, change.path), Buffer.from(change.after))
+          }
           return change === undefined ? [] : [change]
         })
         return { notes: result.notes, changes }
@@ -184,20 +249,37 @@ export function createHostToolPipelineHooks(
   }
 }
 
-/** 把 HookBus 适配成 RunEngine 的轮次回调。 */
+/** 把 HookBus 适配成 RunEngine 的轮次回调（含首次 SessionStart 与 Stop 门禁）。 */
 export function createHostTurnHooks(
   bus: HookBus,
   base: HostHookContextBase,
   signal: Parameters<HookBus['beforeTurn']>[1],
 ): {
   beforeTurn: (turnId: string) => Promise<string | undefined>
+  beforeStop: (turnId: string) => ReturnType<HookBus['stop']>
   afterTurn: (turnId: string) => Promise<void>
 } {
+  let sessionStarted = false
   return {
     beforeTurn: async (turnId) => {
+      const chunks: string[] = []
+      if (!sessionStarted && typeof bus.sessionStart === 'function') {
+        sessionStarted = true
+        const startNotes = await bus.sessionStart(hookContext(base, { turnId }), signal)
+        if (startNotes.notes.length > 0) {
+          const joined = startNotes.notes.join('\n')
+          chunks.push(
+            joined.length <= MAX_SESSION_START_HOOK_CHARS
+              ? joined
+              : `${joined.slice(0, MAX_SESSION_START_HOOK_CHARS - 1)}…`,
+          )
+        }
+      }
       const notes = await bus.beforeTurn(hookContext(base, { turnId }), signal)
-      return notes.notes.length > 0 ? notes.notes.join('\n') : undefined
+      if (notes.notes.length > 0) chunks.push(notes.notes.join('\n'))
+      return chunks.length > 0 ? chunks.join('\n') : undefined
     },
+    beforeStop: (turnId) => bus.stop(hookContext(base, { turnId }), signal),
     afterTurn: async (turnId) => {
       await bus.afterTurn(hookContext(base, { turnId }), signal)
     },
@@ -214,6 +296,7 @@ export async function createHostHookBusForInit(
   },
   sandbox: HostHookSandbox | undefined,
   secrets?: readonly string[],
+  onEvent?: (event: HookLifecycleEvent) => void,
 ): Promise<HookBus | undefined> {
   return createHostHookBus({
     sessionId: init.sessionId,
@@ -222,7 +305,25 @@ export async function createHostHookBusForInit(
     hooks: init.hooks,
     ...(sandbox ? { sandbox } : {}),
     ...(secrets === undefined ? {} : { secrets }),
+    ...(onEvent === undefined ? {} : { onEvent }),
   })
+}
+
+export async function createHostHookBusForEndpoint(
+  init: Parameters<typeof createHostHookBusForInit>[0] & {
+    readonly credential?: { readonly apiKey: string } | undefined
+  },
+  sandbox: HostHookSandbox | undefined,
+  emitEvent: (event: UnsequencedEvent) => void,
+  getRunId: () => string,
+  now: () => number,
+): Promise<HookBus | undefined> {
+  return createHostHookBusForInit(
+    init,
+    sandbox,
+    init.credential ? [init.credential.apiKey] : undefined,
+    createHostHookEventEmitter(emitEvent, init.sessionId, getRunId, now),
+  )
 }
 
 export async function createHostHookBus(options: HostHookOptions): Promise<HookBus | undefined> {
@@ -333,5 +434,25 @@ export async function createHostHookBus(options: HostHookOptions): Promise<HookB
     }
   }
 
-  return createHookBus({ configs, runner })
+  return createHookBus({
+    configs,
+    runner,
+    ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
+  })
+}
+
+/** 主进程在设置页或 Agent 写操作后推送新配置。 */
+export function registerHostHookReloadHandler(
+  endpoint: {
+    handle: (
+      method: 'host.hooks.reload',
+      handler: (params: { hooks: readonly HookConfig[] }) => Record<string, never>,
+    ) => void
+  },
+  getActiveBus: () => HookBus | undefined,
+): void {
+  endpoint.handle('host.hooks.reload', ({ hooks }) => {
+    getActiveBus()?.setConfigs(hooks)
+    return {}
+  })
 }

@@ -62,7 +62,7 @@ export function createBuiltinTools(
   preference?: ShellPreference,
   sandbox?: BuiltinSandboxConfig,
   artifactsDir?: string,
-) => Promise<{ shell: string }> {
+) => Promise<{ shell: string; fileState: ReturnType<typeof createSessionFileState> }> {
   let shell: Promise<ShellInfo> | undefined
   let runner: Promise<SandboxRunner> | undefined
   /** 每个宿主进程（= 一个会话实例）共享的完整读取 / 写入指纹；根运行与子运行共用。 */
@@ -130,7 +130,7 @@ export function createBuiltinTools(
         : {}),
       ...(sandbox?.capability.available ? { onSandboxStartFailure: markUnusable } : {}),
     })
-    // 写入系统提示词（M1-13b）
-    return { shell: describeShell(selected) }
+    // 写入系统提示词（M1-13b），并暴露 fileState 供写后 Hook 刷新文件指纹（M14 H-04）
+    return { shell: describeShell(selected), fileState }
   }
 }

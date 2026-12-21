@@ -67,7 +67,7 @@ describe('projectFolders', () => {
     const first = openSqliteStorage({ file, now: () => 1 })
     first.projects.create({ projectId: 'p1', name: 'P1', path: '/p1' })
     first.projectFolders.add('p1', '/shared')
-    expect(first.migration.to).toBe(46)
+    expect(first.migration.to).toBe(47)
     first.close()
     const second = openSqliteStorage({ file, now: () => 2 })
     expect(second.projectFolders.list('p1').map((folder) => folder.path)).toEqual(['/shared'])

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { HookConfigSchema, HookPatchInput, HookSourceSchema } from './hooks.js'
+import {
+  HookAgentList,
+  HookConfigSchema,
+  HookPatchInput,
+  HookSettingsView,
+  HookSourceSchema,
+  HookWriteInput,
+} from './hooks.js'
 
 describe('hooks protocol schema（M13-04）', () => {
   it('parses valid hook configs and rejects invalid ones', () => {
@@ -29,6 +36,29 @@ describe('hooks protocol schema（M13-04）', () => {
       }).success,
     ).toBe(true)
     expect(HookPatchInput.safeParse({ hookId: 'global:1', fingerprint: 'abc' }).success).toBe(false)
+  })
+
+  it('accepts stop, sessionStart, and object-shaped matchers', () => {
+    expect(
+      HookConfigSchema.parse({
+        event: 'stop',
+        command: 'node stop.js',
+        matcher: { tool: ['edit_file'] },
+        maxBlocksPerTurn: 2,
+      }).event,
+    ).toBe('stop')
+    expect(HookConfigSchema.parse({ event: 'sessionStart', command: 'echo boot' }).event).toBe(
+      'sessionStart',
+    )
+  })
+
+  it('validates agent hook admin and settings views', () => {
+    HookWriteInput.parse({ source: 'project', event: 'afterTurn', command: 'notify' })
+    expect(
+      HookWriteInput.safeParse({ source: 'project', event: 'afterTurn', command: '' }).success,
+    ).toBe(false)
+    HookAgentList.parse({ hooks: [], skipped: [], projectHooksLoaded: true })
+    HookSettingsView.parse({ groups: [] })
   })
 
   it('parses hook sources for read-only settings display', () => {

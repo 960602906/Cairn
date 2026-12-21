@@ -158,6 +158,11 @@ function resolveContext(
   }
 }
 
+function matcherText(matcher: HookConfig['matcher']): string | undefined {
+  if (matcher === undefined) return undefined
+  return typeof matcher === 'string' ? matcher : JSON.stringify(matcher)
+}
+
 function entryState(
   scope: HookScope,
   loaded: boolean,
@@ -193,7 +198,7 @@ function toSettingsEntry(
     state: entryState(scope, loaded, entry),
     event: entry.config.event,
     command: entry.config.command,
-    ...(entry.config.matcher === undefined ? {} : { matcher: entry.config.matcher }),
+    ...(entry.config.matcher === undefined ? {} : { matcher: matcherText(entry.config.matcher) }),
     ...(entry.config.timeoutMs === undefined ? {} : { timeoutMs: entry.config.timeoutMs }),
     ...(entry.config.allowUnattended === undefined
       ? {}

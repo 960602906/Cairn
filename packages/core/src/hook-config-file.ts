@@ -3,7 +3,7 @@
  *
  * 保留文件的数组 / `{ hooks: [...] }` 外层结构与其它顶层字段；非法条目原样保留，只读解析时标为 skipped。
  */
-import { HookConfigSchema, type HookConfig } from '@cairn/protocol'
+import { HookConfigSchema, type HookConfig, type HookScope } from '@cairn/protocol'
 
 export type HookFileShape = 'array' | 'object'
 
@@ -42,7 +42,7 @@ export interface HookFileDocument {
   readonly entries: readonly HookFileEntry[]
 }
 
-export type HookScope = 'global' | 'project'
+export type { HookScope }
 
 export function formatHookId(scope: HookScope, index: number): string {
   return `${scope}:${index}`

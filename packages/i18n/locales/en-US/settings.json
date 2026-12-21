@@ -130,6 +130,8 @@
   "hooks.event.afterToolCall": "After tool call",
   "hooks.event.beforeTurn": "Before turn",
   "hooks.event.afterTurn": "After turn",
+  "hooks.event.stop": "Before continuing after stop",
+  "hooks.event.sessionStart": "Session start",
   "hooks.entry.matcher": "Matches {{matcher}}",
   "hooks.entry.matcherAny": "No specific tool matcher",
   "hooks.entry.timeout": "Timeout {{seconds}}s",

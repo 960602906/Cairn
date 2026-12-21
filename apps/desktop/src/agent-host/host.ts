@@ -14,9 +14,7 @@
  * - 权限：`permissions` 按 `host.init` 下发的规则（省略时为“询问”模式的预设）与强制拦截判定；
  *   `host.permissions.update` 替换规则，审批时“始终允许”生成的规则立即加入；
  * - 审批：经 `host.approval.request` 请主进程转给界面（`approval-gate.ts`）；
- * - 改动记录：经 `changes.record` 交给主进程（`change-recorder.ts`）；
- * - 检查点（M1-12b）：`host.init` 带 `checkpoints` 且注入了 `openCheckpoints` 时，每轮开始与执行命令前
- *   在项目的影子仓库中创建（`checkpoints.ts`）；否则不创建。
+ * - 改动记录：经 `changes.record` 交给主进程（`change-recorder.ts`）；检查点见 `checkpoints.ts`。
  *
  * 系统提示词（M1-13b，M3-02，M3-07）：`buildSystemPrompt` 组装基础提示词、`host.init` 的自定义说明与环境信息
  * （操作系统、`registerTools` 给出的 shell、工作区、当前日期）。每轮开始再向主进程要一次 `AGENTS.md` 和技能索引，
@@ -80,7 +78,7 @@ import {
   type SkillCatalogEntry,
   sandboxExecution,
 } from '@cairn/protocol'
-import { createPathResolver } from '@cairn/tools'
+import { createPathResolver, type SessionFileState } from '@cairn/tools'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
 import { type FolderCheckpointLocation, type OpenShadowRepo } from './checkpoints.js'
@@ -89,9 +87,10 @@ import { hostHookBase } from './host-hook-base.js'
 import { applyHostInitFolders } from './host-init-folders.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import {
-  createHostHookBusForInit,
+  createHostHookBusForEndpoint,
   createHostToolPipelineHooks,
   createHostTurnHooks,
+  registerHostHookReloadHandler,
 } from './host-hooks.js'
 import { localDate, pinnedSkillBody, sandboxFor } from './host-utils.js'
 import { createMcpToolRegistrar, visibleToolSpecs } from './host-mcp-tools.js'
@@ -116,11 +115,6 @@ export const AgentHostErrorCode = {
  * 超出时新的根运行排队；子运行由委派策略约束，不排队（见 `RunSupervisorOptions.maxRuns`）。
  */
 export const DEFAULT_MAX_RUNS = 8
-
-/**
- * 宿主等待 MCP 工具调用的上限（MCP 客户端默认 60 秒）。必须大于客户端超时，
- * 否则宿主会在 30 秒的 RPC 默认超时处先失败，主进程的调用继续跑完却没人接收。
- */
 
 /** `host.init` 带来的凭据（M1-03b）。 */
 export interface HostCredential {
@@ -186,6 +180,7 @@ export interface AgentHostOptions {
 export interface ToolEnvironment {
   /** `run_command` 使用的 shell（`describeShell`）。 */
   readonly shell?: string
+  readonly fileState?: SessionFileState
 }
 
 /** `host.init` 下发的命令沙箱配置（M5-04）：策略、能力与不可用时的行为。 */
@@ -445,10 +440,12 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       }
     }
     const rootSandbox = effectiveSandbox ? sandboxUnit(effectiveSandbox) : undefined
-    const hookBus = await createHostHookBusForInit(
+    const hookBus = await createHostHookBusForEndpoint(
       init,
       effectiveSandbox,
-      init.credential ? [init.credential.apiKey] : undefined,
+      (event) => endpoint.emit('host.event', { event }),
+      () => run?.runId ?? init.runId,
+      now,
     )
     activeHookBus = hookBus
     const hookBase = hostHookBase(init)
@@ -631,7 +628,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           checkpoints,
           ...(hookBus
             ? {
-                hooks: createHostToolPipelineHooks(hookBus, hookBase),
+                hooks: createHostToolPipelineHooks(hookBus, hookBase, toolEnvironment?.fileState),
               }
             : {}),
           changes: createHostChangeRecorder(endpoint),
@@ -796,12 +793,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     if (mode) permissionMode = mode
     return {}
   })
-
-  endpoint.handle('host.hooks.reload', ({ hooks }) => {
-    activeHookBus?.setConfigs(hooks)
-    return {}
-  })
-
+  registerHostHookReloadHandler(endpoint, () => activeHookBus)
   endpoint.handle('host.heartbeat', () => ({ ts: now() }))
 
   return { endpoint, permissions: rootGate }

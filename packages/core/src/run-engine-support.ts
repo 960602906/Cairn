@@ -157,10 +157,16 @@ export interface RunEngineOptions {
    */
   readonly prepareTurn?: () => Promise<TurnPreparation | undefined>
   /**
-   * 用户生命周期 Hooks（M13-04）：在轮次开始前 / 终态事件之后执行；失败交给 `onHookError`，不中断轮次。
+   * 用户生命周期 Hooks（M13-04 + M14 H-04）：在轮次开始前 / 结束前门禁 / 终态事件之后执行；
+   * 失败交给 `onHookError`，不中断轮次。
    * `beforeTurn` 返回的附注作为不可信数据临时附加到本轮系统提示词。
    */
   readonly beforeTurn?: (turnId: string) => Promise<string | undefined>
+  readonly beforeStop?: (turnId: string) => Promise<{
+    readonly action: 'allow' | 'block'
+    readonly reason?: string
+    readonly maxBlocksPerTurn: number
+  }>
   readonly afterTurn?: (turnId: string) => Promise<void>
   readonly onHookError?: (error: unknown) => void
   /**
@@ -243,6 +249,10 @@ export interface TurnContext {
   overflowPending: boolean
   /** 运行时以可重试的失败结束了循环，等待重试。 */
   retryPending: Extract<RuntimeEvent, { type: 'loop.ended' }> | undefined
+  /** 轮次准备完成，等待 `stop` Hook 门禁放行或触发续跑（M14 H-04）。 */
+  stopPending?: Extract<RuntimeEvent, { type: 'loop.ended' }> | undefined
+  /** 本轮已被 `stop` Hook 阻断并续跑的次数（受硬上限保护）。 */
+  stopBlocks?: number | undefined
   /** 正在退避等待时，提前结束等待（停止）。 */
   wake: (() => void) | undefined
 }

@@ -178,6 +178,47 @@ describe('HooksSettings', () => {
     await waitFor(() => expect(screen.getByText('已停用')).toBeTruthy())
   })
 
+  it('renders stop and sessionStart event labels', async () => {
+    request.mockImplementation(async (method: string) => {
+      if (method === 'hooks.list') {
+        return {
+          groups: [
+            {
+              source: 'global',
+              path: '/data/hooks.json',
+              displayPath: '~/hooks.json',
+              loaded: true,
+              entries: [
+                {
+                  hookId: 'global:1',
+                  source: 'global',
+                  index: 1,
+                  state: 'active',
+                  event: 'stop',
+                  command: 'node stop.js',
+                  fingerprint: 'stop',
+                },
+                {
+                  hookId: 'global:2',
+                  source: 'global',
+                  index: 2,
+                  state: 'active',
+                  event: 'sessionStart',
+                  command: 'node start.js',
+                  fingerprint: 'start',
+                },
+              ],
+            },
+          ],
+        }
+      }
+      return {}
+    })
+    renderHooks()
+    await waitFor(() => expect(screen.getByText('停止后续跑前')).toBeTruthy())
+    expect(screen.getByText('会话开始')).toBeTruthy()
+  })
+
   it('opens config file and toggles global hook enabled state', async () => {
     renderHooks()
     await waitFor(() => screen.getByText('pnpm exec prettier --write'))

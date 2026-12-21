@@ -46,6 +46,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
   let state: MemoryState = {
     projects: new Map(),
     projectFolders: new Map(),
+    projectHookTrust: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -218,6 +219,36 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         for (const key of [...live().projectFolders.keys()]) {
           if (key.startsWith(`${projectId}\0`)) live().projectFolders.delete(key)
         }
+      },
+    },
+
+    projectHookTrust: {
+      get(projectId, configRelPath) {
+        const record = live().projectHookTrust.get(`${projectId}\0${configRelPath}`)
+        return record === undefined ? undefined : copy(record)
+      },
+      set(input) {
+        if (!live().projects.has(input.projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
+        }
+        const record = {
+          projectId: input.projectId,
+          configRelPath: input.configRelPath,
+          sha256: input.sha256,
+          status: input.status,
+          decidedAt: now(),
+        }
+        live().projectHookTrust.set(`${input.projectId}\0${input.configRelPath}`, record)
+        return copy(record)
+      },
+      revoke(projectId, configRelPath) {
+        live().projectHookTrust.delete(`${projectId}\0${configRelPath}`)
+      },
+      list(projectId) {
+        return [...live().projectHookTrust.values()]
+          .filter((record) => record.projectId === projectId)
+          .sort((a, b) => a.configRelPath.localeCompare(b.configRelPath))
+          .map(copy)
       },
     },
 

@@ -9,6 +9,9 @@ import type {
   GoalEvidence,
   GoalPauseReason,
   GoalVerdict,
+  HookDecision,
+  HookEvent,
+  HookScope,
   MemoryScope,
   ModelRef,
   PlanDocument,
@@ -484,6 +487,26 @@ export interface SessionView {
   readonly pipelineRuns: readonly PipelineView[]
   /** 由事件记录的会话产物元信息（ADR-0059）；有写入后出现，按路径去重保留最新项。 */
   readonly artifacts?: readonly ArtifactRecordView[]
+  /** 生命周期 Hook 执行记录（M14 H-01），按开始顺序记录，供时间线与检查器展示。 */
+  readonly hookExecutions?: readonly HookExecutionView[]
+}
+
+/** 一次生命周期 Hook 的执行视图（`hook.started` / `hook.finished` 归约）。 */
+export interface HookExecutionView {
+  readonly hookExecutionId: string
+  readonly hookId: string
+  readonly eventName: HookEvent
+  readonly scope: HookScope
+  readonly status: 'running' | HookDecision
+  readonly durationMs?: number
+  readonly exitCode?: number
+  readonly reasonSummary?: string
+  readonly toolCallId?: string
+  readonly toolName?: string
+  readonly limitReached?: boolean
+  readonly seq: number
+  readonly runId: string
+  readonly turnId?: string
 }
 
 /** 待办列表里的一项（ADR-0038）。状态从 `pending` 起，由 `tasklist.item.updated` 推进。 */

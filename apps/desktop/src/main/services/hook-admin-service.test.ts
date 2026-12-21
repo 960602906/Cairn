@@ -70,6 +70,39 @@ describe('hook-admin-service', () => {
     expect(view.groups[0]?.source).toBe('global')
   })
 
+  it('stringifies object matchers in settings entries', () => {
+    const dir = tempDir()
+    const globalFile = path.join(dir, 'hooks.json')
+    writeFileSync(
+      globalFile,
+      JSON.stringify([
+        { event: 'beforeToolCall', command: 'node hook.js', matcher: { tool: ['edit_file'] } },
+      ]),
+    )
+    const service = createHookAdminService({
+      globalFile,
+      storage: { sessions: { get: () => undefined }, projects: { get: () => undefined } } as never,
+      workspaceTrust: { isTrusted: () => true, configStatus: vi.fn() } as never,
+      revealPath: vi.fn(),
+      safeMode: () => false,
+      onHooksChanged: vi.fn(),
+    })
+    const entry = service.listSettings({}).groups[0]!.entries[0]!
+    expect(entry.matcher).toBe(JSON.stringify({ tool: ['edit_file'] }))
+  })
+
+  it('marks project hooks blocked in safe mode', () => {
+    const { service } = setup({ trusted: true, safeMode: true })
+    const projectGroup = service.listSettings({ sessionId: 's1' }).groups[1]
+    expect(projectGroup?.loaded).toBe(false)
+    expect(projectGroup?.blockedReason).toBe('safe_mode')
+  })
+
+  it('marks project hooks blocked when the workspace is untrusted', () => {
+    const { service } = setup({ trusted: false })
+    expect(service.listSettings({ sessionId: 's1' }).groups[1]?.blockedReason).toBe('untrusted')
+  })
+
   it('lists settings with skipped entries and untrusted project state', () => {
     const trusted = setup({ trusted: true })
     const view = trusted.service.listSettings({ sessionId: 's1' })
@@ -307,6 +340,8 @@ describe('hook-admin-service', () => {
 
     const { service: trusted, revealPath } = setup({ trusted: true })
     trusted.revealFile({ sessionId: 's1', source: 'global' })
+    revealPath.mockClear()
+    trusted.revealFile({ sessionId: 's1', source: 'project' })
     expect(revealPath).toHaveBeenCalled()
     expect(trusted.listForAgent('s1').hooks.length).toBeGreaterThan(0)
     expect(() =>

@@ -53,6 +53,7 @@ it('exports the public API', () => {
     'project-trust',
     'session-workspace-reclaimed',
     'project-folders',
+    'project-hook-trust',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)

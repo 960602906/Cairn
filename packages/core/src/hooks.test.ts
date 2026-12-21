@@ -278,4 +278,237 @@ describe('HookBus', () => {
     await bus.beforeTurn(context, signal)
     expect(runner).toHaveBeenCalledTimes(1)
   })
+
+  it('parses versioned object-map hooks config with Claude-style aliases and rejects unknown versions', () => {
+    const parsed = parseHookConfigs(
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          PreToolUse: [
+            {
+              id: 'protect-migrations',
+              matcher: { tool: ['edit_file'], path: ['packages/storage/**'] },
+              command: 'node check.mjs',
+              timeoutMs: 10_000,
+              sandbox: 'inherit',
+            },
+          ],
+          PostToolUse: [{ command: 'pnpm format' }],
+          Stop: [{ id: 'typecheck', command: 'pnpm typecheck', maxBlocksPerTurn: 2 }],
+          SessionStart: [{ command: 'echo ready' }],
+          UnknownEvent: [{ command: 'ignored' }],
+          NotArray: 'ignored',
+        },
+      }),
+    )
+    expect(parsed).toEqual([
+      {
+        id: 'protect-migrations',
+        event: 'beforeToolCall',
+        matcher: { tool: ['edit_file'], path: ['packages/storage/**'] },
+        command: 'node check.mjs',
+        timeoutMs: 10_000,
+        sandbox: 'inherit',
+      },
+      { event: 'afterToolCall', command: 'pnpm format' },
+      { id: 'typecheck', event: 'stop', command: 'pnpm typecheck', maxBlocksPerTurn: 2 },
+      { event: 'sessionStart', command: 'echo ready' },
+    ])
+
+    expect(parseHookConfigs(JSON.stringify({ version: 2, hooks: [] }))).toEqual([])
+    expect(parseHookConfigs('null')).toEqual([])
+    expect(parseHookConfigs(JSON.stringify(['bad', null, []]))).toEqual([])
+  })
+
+  it('matches structured object matcher with Windows/POSIX paths and commands, and respects applyToChildRuns', () => {
+    const objHook = config({
+      matcher: {
+        tool: ['edit_file', 'write_file'],
+        path: ['src/**/*.ts'],
+        command: ['pnpm *'],
+      },
+    })
+    expect(
+      hookMatches(objHook, 'beforeToolCall', {
+        ...context,
+        filePath: '.\\src\\nested\\a.ts',
+        commandText: 'pnpm test',
+      }),
+    ).toBe(true)
+    const baseCtx: HookContext = { sessionId: 's1', workspacePath: '/work' }
+    expect(
+      hookMatches(objHook, 'beforeToolCall', {
+        ...baseCtx,
+        filePath: 'src/a.ts',
+        commandText: 'pnpm test',
+      }),
+    ).toBe(false)
+    expect(
+      hookMatches(objHook, 'beforeToolCall', {
+        ...baseCtx,
+        toolName: 'edit_file',
+        commandText: 'pnpm test',
+      }),
+    ).toBe(false)
+    expect(
+      hookMatches(objHook, 'beforeToolCall', {
+        ...context,
+        filePath: 'docs/a.md',
+        commandText: 'pnpm test',
+      }),
+    ).toBe(false)
+    expect(hookMatches(objHook, 'beforeToolCall', context)).toBe(false)
+    expect(hookMatches(objHook, 'beforeToolCall', { ...context, commandText: 'npm test' })).toBe(
+      false,
+    )
+    expect(
+      hookMatches(config({ event: 'stop', matcher: { tool: ['edit_file'] } }), 'stop', context),
+    ).toBe(false)
+    expect(hookMatches(config({ event: 'stop' }), 'stop', { ...context, isChildRun: true })).toBe(
+      false,
+    )
+    expect(
+      hookMatches(config({ event: 'stop', applyToChildRuns: true }), 'stop', {
+        ...context,
+        isChildRun: true,
+      }),
+    ).toBe(true)
+    expect(hookMatches(config({ matcher: '   ' }), 'beforeToolCall', context)).toBe(true)
+    expect(
+      hookMatches(config({ matcher: 'src\\*.ts' }), 'beforeToolCall', {
+        ...context,
+        filePath: 'src\\a.ts',
+      }),
+    ).toBe(true)
+  })
+
+  it('supports exit code 2 deterministic block, onError continue/block, JSON decision/additionalContext, stop, sessionStart and lifecycle events', async () => {
+    const events: unknown[] = []
+    const bus = createHookBus({
+      configs: [
+        config({ id: 'soft-err', onError: 'continue' }),
+        config({ id: 'allow-ctx', scope: 'project' }),
+        config({ id: 'block-code2', scope: 'project' }),
+      ],
+      runner: async ({ config: item }) => {
+        if (item.id === 'soft-err') return result({ ok: false, exitCode: 1, stderr: 'warn only' })
+        if (item.id === 'allow-ctx') {
+          return result({ stdout: '{"decision":"allow","additionalContext":"extra info"}' })
+        }
+        return result({ ok: false, exitCode: 2, stderr: 'hard block' })
+      },
+      onEvent: (ev) => events.push(ev),
+    })
+
+    const gate = await bus.beforeToolCall(context, signal)
+    expect(gate).toMatchObject({ action: 'deny', reason: 'hard block' })
+    expect(gate.notes).toEqual([
+      'beforeToolCall: warn only',
+      'beforeToolCall: extra info',
+      'beforeToolCall: hard block',
+    ])
+    expect(events.filter((e) => (e as { kind: string }).kind === 'started')).toHaveLength(3)
+    expect(events.filter((e) => (e as { kind: string }).kind === 'finished')).toMatchObject([
+      { hookId: 'soft-err', decision: 'error', exitCode: 1 },
+      { hookId: 'allow-ctx', scope: 'project', decision: 'allow', reasonSummary: 'extra info' },
+      { hookId: 'block-code2', scope: 'project', decision: 'block', exitCode: 2 },
+    ])
+
+    // stop hook: exit 2 blocks with maxBlocksPerTurn; default error fails open unless onError='block'
+    const stopBus = createHookBus({
+      configs: [
+        config({ event: 'stop', id: 's-err', command: 'fail' }),
+        config({ event: 'stop', id: 's-block', command: 'check', maxBlocksPerTurn: 3 }),
+      ],
+      runner: async ({ config: item }) =>
+        item.id === 's-err'
+          ? result({ ok: false, exitCode: 1, stderr: 'script bug' })
+          : result({ ok: false, exitCode: 2, stderr: 'tests failing' }),
+    })
+    await expect(stopBus.stop(context, signal)).resolves.toMatchObject({
+      action: 'block',
+      reason: 'tests failing',
+      maxBlocksPerTurn: 3,
+    })
+
+    const stopErrorBlock = createHookBus({
+      configs: [config({ event: 'stop', onError: 'block' })],
+      runner: async () => result({ ok: false, exitCode: 1, stderr: 'fatal' }),
+    })
+    await expect(stopErrorBlock.stop(context, signal)).resolves.toMatchObject({
+      action: 'block',
+      reason: 'fatal',
+      maxBlocksPerTurn: 2,
+    })
+
+    const stopAllow = createHookBus({
+      configs: [config({ event: 'stop' })],
+      runner: async () => result({ stdout: '{"decision":"allow"}' }),
+    })
+    await expect(stopAllow.stop(context, signal)).resolves.toMatchObject({
+      action: 'allow',
+      maxBlocksPerTurn: 2,
+    })
+
+    const stopJsonBlock = createHookBus({
+      configs: [config({ event: 'stop' })],
+      runner: async () => result({ stdout: '{"decision":"block","reason":"lint failed"}' }),
+    })
+    await expect(stopJsonBlock.stop(context, signal)).resolves.toMatchObject({
+      action: 'block',
+      reason: 'lint failed',
+    })
+
+    const startBus = createHookBus({
+      configs: [config({ event: 'sessionStart' })],
+      runner: async () => result({ stdout: 'env ok' }),
+    })
+    await expect(startBus.sessionStart(context, signal)).resolves.toEqual({
+      notes: ['sessionStart: env ok'],
+    })
+
+    // truncate very long reasonSummary in onEvent
+    const longEvents: unknown[] = []
+    const longBus = createHookBus({
+      configs: [config()],
+      runner: async () => result({ ok: false, exitCode: 2, stderr: 'x'.repeat(5_000) }),
+      onEvent: (ev) => longEvents.push(ev),
+    })
+    await longBus.beforeToolCall(context, signal)
+    const fin = longEvents.find((e) => (e as { kind: string }).kind === 'finished') as {
+      reasonSummary?: string
+    }
+    expect(fin.reasonSummary?.length).toBe(4_096)
+    expect(fin.reasonSummary?.endsWith('…')).toBe(true)
+
+    // cover remaining matcher & decision branches
+    expect(
+      hookMatches(config({ matcher: { tool: ['read_file'] } }), 'beforeToolCall', context),
+    ).toBe(false)
+    expect(hookMatches(config({ matcher: {} }), 'beforeToolCall', context)).toBe(true)
+
+    const emptyExit2 = createHookBus({
+      configs: [config()],
+      runner: async () => result({ ok: false, exitCode: 2 }),
+      onEvent: () => undefined,
+    })
+    await expect(
+      emptyExit2.beforeToolCall({ sessionId: 's1', workspacePath: '/work' }, signal),
+    ).resolves.toMatchObject({ action: 'deny', reason: 'Hook blocked (beforeToolCall).' })
+
+    const unknownDecision = createHookBus({
+      configs: [config({ event: 'afterToolCall' })],
+      runner: async () => result({ stdout: '{"decision":"maybe","additionalContext":"  "}' }),
+    })
+    await expect(unknownDecision.afterToolCall(context, signal)).resolves.toEqual({ notes: [] })
+
+    const allowEmptyCtx = createHookBus({
+      configs: [config()],
+      runner: async () => result({ stdout: '{"decision":"allow","additionalContext":"  "}' }),
+    })
+    await expect(allowEmptyCtx.beforeToolCall(context, signal)).resolves.toEqual({
+      action: 'allow',
+      notes: [],
+    })
+  })
 })

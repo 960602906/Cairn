@@ -8,6 +8,8 @@ const t = ((key: string, params?: Record<string, unknown>) =>
 describe('hooks-settings-model', () => {
   it('labels hook events and entry details', () => {
     expect(hookEventLabel('beforeToolCall', t)).toBe('hooks.event.beforeToolCall')
+    expect(hookEventLabel('stop', t)).toBe('hooks.event.stop')
+    expect(hookEventLabel('sessionStart', t)).toBe('hooks.event.sessionStart')
     expect(hookEventLabel(undefined, t)).toBe('')
     expect(
       hookEntryDetail(

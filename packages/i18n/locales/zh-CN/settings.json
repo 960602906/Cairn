@@ -130,6 +130,8 @@
   "hooks.event.afterToolCall": "调用工具后",
   "hooks.event.beforeTurn": "开始一轮前",
   "hooks.event.afterTurn": "结束一轮后",
+  "hooks.event.stop": "停止后续跑前",
+  "hooks.event.sessionStart": "会话开始",
   "hooks.entry.matcher": "匹配 {{matcher}}",
   "hooks.entry.matcherAny": "未匹配特定工具",
   "hooks.entry.timeout": "超时 {{seconds}} 秒",
