@@ -89,6 +89,10 @@ export function createSessionsSlice(
   const prefetchedViews = new Set<string>()
   /** 最近由用户打开的会话（MRU），用于限制非活跃投影的缓存条数。 */
   let recentOpenedSessionIds: string[] = []
+  /** 侧栏悬停预取的最新会话；至多保留一条投影直至下次悬停或切换。 */
+  let hoverPrefetchedSessionId: string | undefined
+  /** 悬停预取代次：快速划过列表时作废仍在飞行中的旧预取。 */
+  let hoverPrefetchGeneration = 0
   /** 列表刷新代次：后台推送可能让多次 `session.list` 并发，只应用最后一次发起的响应。 */
   let sessionsRefreshGeneration = 0
 
@@ -103,6 +107,7 @@ export function createSessionsSlice(
       activeSessionId: state.activeSessionId,
       viewSessionIds: Object.keys(state.views),
       recentOpened: recentOpenedSessionIds,
+      hoverPrefetchedSessionId,
       isSubscribed: (sessionId) => subscribedSessions.has(sessionId),
       watchRefCount: (sessionId) => watchRefs.get(sessionId) ?? 0,
     })
@@ -303,31 +308,55 @@ export function createSessionsSlice(
     },
 
     async prefetchSessionView(sessionId) {
-      if (prefetchedViews.has(sessionId)) return
+      if (subscribedSessions.has(sessionId) || get().activeSessionId === sessionId) return
+      const generation = ++hoverPrefetchGeneration
+      hoverPrefetchedSessionId = sessionId
+      enforceViewCache()
+
       const existing = get().views[sessionId]
       if (existing !== undefined && existing.lastSeq > 0) {
         prefetchedViews.add(sessionId)
         return
       }
-      if (subscribedSessions.has(sessionId) || get().activeSessionId === sessionId) return
+      if (prefetchedViews.has(sessionId)) return
+
       prefetchedViews.add(sessionId)
       const result = await run(() =>
         api.request('session.subscribe', { sessionId, afterSeq: 0, restoreWorkspace: false }),
       )
-      if (result === undefined) return
+      if (result === undefined) {
+        prefetchedViews.delete(sessionId)
+        return
+      }
+      if (generation !== hoverPrefetchGeneration) {
+        prefetchedViews.delete(sessionId)
+        await run(() => api.request('session.unsubscribe', { sessionId }))
+        return
+      }
       const snapshotView =
         result.snapshot === undefined
           ? undefined
           : sessionViewFromSubscribeSnapshot(sessionId, result.snapshot)
-      if (snapshotView === undefined) return
+      if (snapshotView === undefined) {
+        prefetchedViews.delete(sessionId)
+        return
+      }
       set((state) => reduceInto(state, sessionId, result.events, snapshotView))
       await run(() => api.request('session.unsubscribe', { sessionId }))
+      if (generation !== hoverPrefetchGeneration) {
+        prefetchedViews.delete(sessionId)
+        set((state) => ({ views: withoutKey(state.views, sessionId) }))
+        enforceViewCache()
+        return
+      }
+      enforceViewCache()
     },
 
     async selectSession(sessionId) {
       const previous = get().activeSessionId
       // P2-1：只选不订阅（上次订阅失败）时允许再选一次重试，别被「已选中」早退挡住。
       if (previous === sessionId && subscribed === sessionId) return
+      hoverPrefetchedSessionId = undefined
       if (previous !== undefined && previous !== sessionId) noteRecentOpened(previous)
       // P2-1：订阅代次。等待退订 / 订阅 IPC 期间再次切换时，旧调用的迟到响应按代次作废。
       const generation = ++subscribeGeneration
@@ -603,6 +632,8 @@ export function createSessionsSlice(
         subscribed = undefined
         prefetchedViews.clear()
         recentOpenedSessionIds = []
+        hoverPrefetchedSessionId = undefined
+        hoverPrefetchGeneration = 0
       },
     },
   }

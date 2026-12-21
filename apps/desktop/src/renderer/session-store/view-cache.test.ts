@@ -23,12 +23,24 @@ describe('view-cache', () => {
   it('evicts views outside active, watched, subscribed, and recent-open retention', () => {
     const retention = {
       activeSessionId: 'active',
-      viewSessionIds: ['active', 'watched', 'subscribed', 'recent', 'stale'],
+      viewSessionIds: ['active', 'watched', 'subscribed', 'recent', 'hover', 'stale'],
       recentOpened: ['recent'],
+      hoverPrefetchedSessionId: 'hover',
       isSubscribed: (id: string) => id === 'subscribed' || id === 'active',
       watchRefCount: (id: string) => (id === 'watched' ? 1 : 0),
     }
     expect(viewSessionIdsToEvict(retention).sort()).toEqual(['stale'])
+
+    expect(
+      viewSessionIdsToEvict({
+        activeSessionId: undefined,
+        viewSessionIds: ['hover-old', 'hover-new'],
+        recentOpened: [],
+        hoverPrefetchedSessionId: 'hover-new',
+        isSubscribed: () => false,
+        watchRefCount: () => 0,
+      }),
+    ).toEqual(['hover-old'])
   })
 
   it('removes evicted keys from the views record', () => {

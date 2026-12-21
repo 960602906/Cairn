@@ -3402,6 +3402,42 @@ describe('view cache retention', () => {
   })
 })
 
+describe('hover prefetch view cache', () => {
+  const loaderStubs = {
+    'approval.pending': () => ({ approvals: [] }),
+    'question.pending': () => ({ questions: [] }),
+    'changes.list': () => ({ changes: [] }),
+    'changeset.list': () => ({ changeSets: [] }),
+  }
+
+  const subscribeSnapshot = (sessionId: string) => {
+    const view = reduceSessionEvents(createSessionView(sessionId), [created(sessionId)])
+    return {
+      events: [],
+      lastSeq: view.lastSeq,
+      snapshot: { seq: view.lastSeq, version: 1, payload: encodeSessionView(view) },
+    }
+  }
+
+  it('does not accumulate views when many sessions are hover-prefetched without switching', async () => {
+    const { api } = fakeApi({
+      ...loaderStubs,
+      'session.subscribe': ({ sessionId }: { sessionId: string }) => subscribeSnapshot(sessionId),
+      'session.unsubscribe': () => ({}),
+    })
+    const store = createSessionStore(api)
+    await store.getState().selectSession('active')
+    for (let index = 1; index <= 20; index += 1) {
+      await store.getState().prefetchSessionView(`hover-${index}`)
+    }
+    const viewIds = Object.keys(store.getState().views)
+    expect(viewIds).toContain('active')
+    expect(viewIds).toContain('hover-20')
+    expect(viewIds).not.toContain('hover-1')
+    expect(viewIds.length).toBeLessThanOrEqual(2)
+  })
+})
+
 describe('prefetchSessionView', () => {
   const loaderStubs = {
     'approval.pending': () => ({ approvals: [] }),

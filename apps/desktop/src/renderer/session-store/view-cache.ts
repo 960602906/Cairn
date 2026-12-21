@@ -12,6 +12,8 @@ export interface ViewCacheRetention {
   readonly activeSessionId: string | undefined
   readonly viewSessionIds: readonly string[]
   readonly recentOpened: readonly string[]
+  /** 悬停预取的最新一条会话（至多保留一条，方便点击前瞬时切换）。 */
+  readonly hoverPrefetchedSessionId: string | undefined
   readonly isSubscribed: (sessionId: string) => boolean
   readonly watchRefCount: (sessionId: string) => number
 }
@@ -26,6 +28,9 @@ export function viewSessionIdsToEvict(retention: ViewCacheRetention): string[] {
   }
   for (const sessionId of retention.recentOpened.slice(0, RECENT_OPENED_VIEWS_MAX)) {
     keep.add(sessionId)
+  }
+  if (retention.hoverPrefetchedSessionId !== undefined) {
+    keep.add(retention.hoverPrefetchedSessionId)
   }
   return retention.viewSessionIds.filter((sessionId) => !keep.has(sessionId))
 }
