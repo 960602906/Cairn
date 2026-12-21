@@ -82,7 +82,10 @@ import {
 import { createPathResolver } from '@cairn/tools'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostQuestionGate } from './question-gate.js'
-import { createHostCheckpoints, type OpenShadowRepo } from './checkpoints.js'
+import { type FolderCheckpointLocation, type OpenShadowRepo } from './checkpoints.js'
+import { createHostCheckpointsForInit } from './host-checkpoint-init.js'
+import { hostHookBase } from './host-hook-base.js'
+import { applyHostInitFolders } from './host-init-folders.js'
 import { createHostChangeRecorder } from './change-recorder.js'
 import {
   createHostHookBusForInit,
@@ -161,6 +164,11 @@ export interface AgentHostOptions {
   readonly platform?: string
   /** 打开项目的影子仓库（M1-12b，`@cairn/checkpoint` 的 `openShadowRepo`）；省略时不创建检查点。 */
   readonly openCheckpoints?: OpenShadowRepo
+  readonly getSecondaryRoots?: () => readonly string[]
+  /** 收到 `host.init` 时更新宿主进程级的副目录列表（内置工具沙箱按它放行可写目录）。 */
+  readonly setSecondaryRoots?: (roots: readonly string[]) => void
+  readonly getSecondaryCheckpoints?: () => readonly FolderCheckpointLocation[]
+  readonly setSecondaryCheckpoints?: (roots: readonly FolderCheckpointLocation[]) => void
   /** 工具流水线的日志，默认不记录。 */
   readonly log?: Logger
   /** 模型请求的重试策略（M1-14a），默认 `DEFAULT_RETRY_POLICY`。 */
@@ -395,6 +403,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   }
 
   endpoint.handle('host.init', async (init) => {
+    applyHostInitFolders(options, init)
     if (initializing || run) throw new RpcError(AgentHostErrorCode.AlreadyInitialized)
     initializing = true
     baseLimits = init.limits
@@ -439,11 +448,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       effectiveSandbox,
       init.credential ? [init.credential.apiKey] : undefined,
     )
-    const hookBase = {
-      sessionId: init.sessionId,
-      workspacePath: init.workspacePath,
-      unattended: init.mode !== 'interactive',
-    }
+    const hookBase = hostHookBase(init)
     /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
     const rootPermissions = rootSandbox
       ? createPermissionEngine({
@@ -459,18 +464,12 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ? sandboxExecution(effectiveSandbox.policy, effectiveSandbox.capability)
       : undefined
     const checkpoints =
-      init.checkpoints && options.openCheckpoints
-        ? createHostCheckpoints({
-            gitDir: init.checkpoints.gitDir,
-            ref: init.checkpoints.ref,
-            workTree: init.workspacePath,
-            open: options.openCheckpoints,
-            ...(init.git
-              ? { gitBinary: init.git.binary, ...(init.git.env ? { gitEnv: init.git.env } : {}) }
-              : {}),
-            onError,
-          })
-        : NO_CHECKPOINTS
+      createHostCheckpointsForInit({
+        init,
+        openCheckpoints: options.openCheckpoints,
+        getSecondaryCheckpoints: options.getSecondaryCheckpoints,
+        onError,
+      }) ?? NO_CHECKPOINTS
     const registry = createToolRegistry()
     const [{ runtime, model }, toolEnvironment] = await Promise.all([
       options.createRuntime(init.model, init.credential, init.modelConfig),
@@ -636,6 +635,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           workspaceRoot: init.workspacePath,
           resolvePath: createPathResolver(init.workspacePath, {
             readOnlyRoots: () => readOnlyRoots,
+            extraRoots: () => options.getSecondaryRoots?.() ?? init.secondaryRoots ?? [],
             ...(init.artifactsDir ? { artifactsDir: init.artifactsDir } : {}),
           }),
           log: options.log ?? silentLogger,

@@ -399,6 +399,10 @@ export interface SessionActions extends SessionMessagesActions {
   ): Promise<ProjectSummary | undefined>
   /** 从列表移除项目（M3-02），不删除目录和会话；成功时返回 true。 */
   removeProject(projectId: string): Promise<boolean>
+  /** 挂载项目副目录（多目录工作区）；失败时返回 undefined，错误由调用方展示。 */
+  addProjectFolder(projectId: string, path: string): Promise<ProjectSummary | undefined>
+  /** 取消挂载副目录，不删除磁盘目录。 */
+  removeProjectFolder(projectId: string, path: string): Promise<ProjectSummary | undefined>
   /**
    * 已发现的技能（M3-08）。给出 `projectId` 时一并列出该项目开启后的项目内技能；
    * 失败时返回 undefined。

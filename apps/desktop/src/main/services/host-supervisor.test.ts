@@ -733,6 +733,42 @@ describe('startHost', () => {
     expect(host.inits).toEqual([{ ...init, checkpoints }])
   })
 
+  it('passes secondary folders and their checkpoint locations in host.init', async () => {
+    const host = fakeHost()
+    const secondary = [
+      { path: '/work/extra', gitDir: '/data/extra.git', ref: 'refs/cairn/sessions/s1' },
+    ]
+    const checkpoints = { gitDir: '/data/p1.git', ref: 'refs/cairn/sessions/s1', secondary }
+    const resolveSecondaryRoots = vi.fn(() => ['/work/extra'])
+    const { supervisor } = setup(host, {
+      resolveCheckpoints: () => checkpoints,
+      resolveSecondaryRoots,
+    })
+    await supervisor.startHost(init)
+    expect(resolveSecondaryRoots).toHaveBeenCalledWith(init.sessionId)
+    expect(host.inits).toEqual([{ ...init, checkpoints, secondaryRoots: ['/work/extra'] }])
+
+    const plainHost = fakeHost()
+    const plainCheckpoints = { gitDir: '/data/p1.git', ref: 'refs/cairn/sessions/s1' }
+    await setup(plainHost, {
+      resolveCheckpoints: () => plainCheckpoints,
+      resolveSecondaryRoots: () => [],
+    }).supervisor.startHost(init)
+    expect(plainHost.inits).toEqual([{ ...init, checkpoints: plainCheckpoints }])
+  })
+
+  it('passes hooks, safe mode and instructions in host.init', async () => {
+    const host = fakeHost()
+    const hooks = [{ event: 'beforeToolCall' as const, command: 'echo' }]
+    const { supervisor } = setup(host, {
+      resolveHooks: () => hooks,
+      resolveSafeMode: () => true,
+      resolveInstructions: () => 'Use pnpm.',
+    })
+    await supervisor.startHost(init)
+    expect(host.inits[0]).toMatchObject({ hooks, safeMode: true, instructions: 'Use pnpm.' })
+  })
+
   it('passes the session artifacts directory in host.init (ADR-0059)', async () => {
     const host = fakeHost()
     const resolveArtifactsDir = vi.fn(() => '/data/artifacts/s1')

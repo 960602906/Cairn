@@ -105,6 +105,25 @@ export interface CreateProjectInput {
   readonly path: string
 }
 
+/** 项目挂载的副目录（多目录工作区）。主目录仍是 `projects.path`。 */
+export interface ProjectFolderRecord {
+  readonly projectId: string
+  /** 副目录的绝对路径（挂载时校验过）。 */
+  readonly path: string
+  readonly createdAt: number
+}
+
+export interface ProjectFolderStore {
+  /** 按挂载时间升序。 */
+  list(projectId: string): ProjectFolderRecord[]
+  /** 同一项目重复挂载同一路径时报 `storage.conflict`。 */
+  add(projectId: string, path: string): ProjectFolderRecord
+  /** 只是取消挂载，不删除磁盘目录。 */
+  remove(projectId: string, path: string): void
+  /** 项目从列表移除或彻底删除时清掉挂载关系，不删磁盘目录。 */
+  removeForProject(projectId: string): void
+}
+
 export interface ProjectStore {
   /** 路径已存在时报 `storage.conflict`（含已从列表移除的项目）。 */
   create(input: CreateProjectInput): ProjectRecord
@@ -669,6 +688,8 @@ export interface SessionListHeadStore {
 
 export interface Storage {
   readonly projects: ProjectStore
+  /** 项目副目录（多目录工作区）。 */
+  readonly projectFolders: ProjectFolderStore
   readonly sessions: SessionStore
   /** 跨会话消息信箱（ADR-0067）。 */
   readonly messages: SessionMessageStore

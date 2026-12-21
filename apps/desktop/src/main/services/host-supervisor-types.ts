@@ -59,6 +59,7 @@ export type HostInit = Omit<
   | 'agentDefinition'
   | 'sandbox'
   | 'artifactsDir'
+  | 'secondaryRoots'
   | 'hooks'
   | 'safeMode'
 >
@@ -75,6 +76,12 @@ export interface HostSandboxInit {
 export interface HostCheckpointLocation {
   readonly gitDir: string
   readonly ref: string
+  /** 副目录各自的影子仓库与引用；与主目录共用同一会话引用。 */
+  readonly secondary?: {
+    readonly path: string
+    readonly gitDir: string
+    readonly ref: string
+  }[]
 }
 
 /** 检查点使用的 Git（M5-03）：可执行文件与随包 MinGit 的受控环境变量。 */
@@ -169,6 +176,8 @@ export interface HostSupervisorOptions {
   readonly resolveCheckpoints?: (sessionId: string) => HostCheckpointLocation | undefined
   /** 会话的独立产物目录（ADR-0059）；提供后下发给宿主启用 `@artifacts/…`。 */
   readonly resolveArtifactsDir?: (sessionId: string) => string | undefined
+  /** 项目副目录（多目录工作区）；会话 worktree 不改变这些路径。 */
+  readonly resolveSecondaryRoots?: (sessionId: string) => readonly string[]
   /** 检查点使用的 Git（M5-03）；省略时不传，宿主用 PATH 中的 `git`。 */
   readonly resolveGit?: () => HostGit | undefined
   /**

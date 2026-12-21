@@ -45,6 +45,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
   const now = options.now ?? Date.now
   let state: MemoryState = {
     projects: new Map(),
+    projectFolders: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -184,6 +185,39 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         const next: ProjectRecord = rest
         live().projects.set(projectId, next)
         return copy(next)
+      },
+    },
+
+    projectFolders: {
+      list(projectId) {
+        return [...live().projectFolders.entries()]
+          .filter(([key]) => key.startsWith(`${projectId}\0`))
+          .map(([key, createdAt]) => ({
+            projectId,
+            path: key.slice(projectId.length + 1),
+            createdAt,
+          }))
+          .sort((a, b) => a.createdAt - b.createdAt || a.path.localeCompare(b.path))
+      },
+      add(projectId, path) {
+        if (!live().projects.has(projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId })
+        }
+        const key = `${projectId}\0${path}`
+        if (live().projectFolders.has(key)) {
+          throw new StorageError(StorageErrorCode.Conflict, { projectId, path })
+        }
+        const createdAt = now()
+        live().projectFolders.set(key, createdAt)
+        return { projectId, path, createdAt }
+      },
+      remove(projectId, path) {
+        live().projectFolders.delete(`${projectId}\0${path}`)
+      },
+      removeForProject(projectId) {
+        for (const key of [...live().projectFolders.keys()]) {
+          if (key.startsWith(`${projectId}\0`)) live().projectFolders.delete(key)
+        }
       },
     },
 

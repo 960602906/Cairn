@@ -81,6 +81,8 @@ export interface SandboxRunInput {
   readonly env: NodeJS.ProcessEnv
   /** 超时（毫秒），0 表示不限时。 */
   readonly timeoutMs: number
+  /** 额外可写目录（项目副目录）；只在 workspace-write 策略下加入，权限更严时忽略。 */
+  readonly writableRoots?: readonly string[]
   readonly signal?: SandboxAbortSignal
   readonly onStdout?: (text: string) => void
   readonly onStderr?: (text: string) => void

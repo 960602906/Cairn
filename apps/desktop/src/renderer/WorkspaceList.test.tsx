@@ -49,18 +49,26 @@ function setup(
     project(patch),
   )
   const removeProject = vi.fn(async () => true)
+  const addProjectFolder = vi.fn<
+    (projectId: string, path: string) => Promise<ProjectSummary | undefined>
+  >(async (_projectId, path) => project({ folders: [path] }))
+  const removeProjectFolder = vi.fn<
+    (projectId: string, path: string) => Promise<ProjectSummary | undefined>
+  >(async () => project({ folders: [] }))
   const refreshProjects = vi.fn(async () => undefined)
   const openProject = vi.fn(async () => options.openedProject)
   const selectSession = vi.fn(async () => undefined)
   const setShowArchivedSessions = vi.fn(async () => undefined)
   const store = createStore<Record<string, unknown>>(() => ({
     projects,
-    sessions: options.sessions ?? [],
+    sessions: options.sessions,
     activeSessionId: options.activeSessionId,
     showArchivedSessions: options.showArchivedSessions ?? false,
     setShowArchivedSessions,
     updateProject,
     removeProject,
+    addProjectFolder,
+    removeProjectFolder,
     openProject,
     selectSession,
     ...(options.withRefresh === false ? {} : { refreshProjects }),
@@ -82,6 +90,8 @@ function setup(
     setShowArchivedSessions,
     updateProject,
     removeProject,
+    addProjectFolder,
+    removeProjectFolder,
     refreshProjects,
     openProject,
     selectSession,
@@ -432,5 +442,75 @@ describe('WorkspaceList', () => {
     expect(container.querySelector('.bg-accent-soft')).toBeNull()
     await userEvent.click(row)
     expect(onSelectWorkspace).toHaveBeenCalledWith(expect.objectContaining({ path: '/work/demo' }))
+  })
+  it('manages secondary folders from the workspace menu', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'project.pickDirectory') {
+        return { ok: true, result: { path: '/work/extra' } }
+      }
+      return { ok: true, result: {} }
+    })
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request,
+      on: () => () => undefined,
+    }
+    const { addProjectFolder, removeProjectFolder } = setup([project({ folders: ['/work/extra'] })])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理副目录' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('/work/extra')).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: '添加文件夹' }))
+    await waitFor(() => expect(addProjectFolder).toHaveBeenCalledWith('p1', '/work/extra'))
+    expect(request).toHaveBeenCalledWith('project.pickDirectory', {}, { timeoutMs: 0 })
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消挂载 /work/extra' }))
+    await waitFor(() => expect(removeProjectFolder).toHaveBeenCalledWith('p1', '/work/extra'))
+  })
+  it('handles folder picker cancel and folder action failures', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'project.pickDirectory') return { ok: true, result: {} }
+      return { ok: true, result: {} }
+    })
+    ;(window as { cairn?: unknown }).cairn = {
+      ready: async () => ({ ok: true, result: undefined }),
+      request,
+      on: () => () => undefined,
+    }
+    const { addProjectFolder, removeProjectFolder } = setup([project({ folders: ['/work/extra'] })])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理副目录' }))
+    const dialog = screen.getByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: '添加文件夹' }))
+    expect(addProjectFolder).not.toHaveBeenCalled()
+
+    request.mockImplementation(async (method: string) =>
+      method === 'project.pickDirectory'
+        ? { ok: true, result: { path: '/work/extra' } }
+        : { ok: true, result: {} },
+    )
+    addProjectFolder.mockResolvedValueOnce(undefined)
+    await userEvent.click(within(dialog).getByRole('button', { name: '添加文件夹' }))
+    await waitFor(() => expect(within(dialog).getByText(/无法挂载该目录/)).toBeTruthy())
+    removeProjectFolder.mockResolvedValueOnce(undefined)
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消挂载 /work/extra' }))
+    await waitFor(() => expect(within(dialog).getByText('取消挂载失败，请重试。')).toBeTruthy())
+  })
+  it('shows an empty secondary-folder state for projects without folders', async () => {
+    setup([project()])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理副目录' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('还没有挂载副目录。')).toBeTruthy()
+  })
+  it('closes rename without saving when the name is cleared', async () => {
+    const { updateProject } = setup([project()])
+    await userEvent.click(screen.getByRole('button', { name: '工作空间操作' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '重命名' }))
+    const dialog = screen.getByRole('dialog')
+    const input = within(dialog).getByLabelText('名称')
+    await userEvent.clear(input)
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(updateProject).not.toHaveBeenCalled()
   })
 })

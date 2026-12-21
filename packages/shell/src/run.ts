@@ -74,6 +74,8 @@ export interface ShellAbortSignal {
 export interface RunCommandOptions {
   /** 工作目录（工作区根目录）。 */
   readonly cwd: string
+  /** 工作区之外额外允许写入的目录（项目副目录）；沙箱按当前策略决定是否放行。 */
+  readonly writableRoots?: readonly string[]
   /** 子进程的环境变量，默认当前进程的；都会经过 `sanitizeEnv` 清洗。 */
   readonly env?: NodeJS.ProcessEnv
   /** 清洗后额外注入的受信任环境变量（如 `CAIRN_ARTIFACTS_DIR`）。 */
@@ -146,6 +148,7 @@ export async function runCommand(
       const result = await sandbox.runner.run(sandbox.policy, {
         invocation,
         cwd: options.cwd,
+        ...(options.writableRoots ? { writableRoots: options.writableRoots } : {}),
         env,
         timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
         ...(options.signal ? { signal: options.signal } : {}),

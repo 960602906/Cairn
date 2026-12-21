@@ -21,6 +21,7 @@ import type { FileSearchEntry } from '@cairn/protocol'
 import type { MentionAgent } from './composer-shared.js'
 import { activeMention, mentionText, type MentionSession } from './composer-tokens.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
+import { mentionDisplayPath } from './mention-display.js'
 import { useSessionStore } from './store-context.js'
 import { cn, scrollIntoViewIfNeeded } from './ui/index.js'
 
@@ -290,9 +291,10 @@ export function useMentionMenu({
               </div>
             )
           }
-          const slash = option.path.lastIndexOf('/')
-          const name = option.path.slice(slash + 1)
-          const parent = slash === -1 ? '' : option.path.slice(0, slash)
+          const display = mentionDisplayPath(option.path)
+          const slash = display.lastIndexOf('/')
+          const name = display.slice(slash + 1)
+          const parent = slash === -1 ? '' : display.slice(0, slash)
           return (
             <div
               key={`${option.kind}:${option.path}`}

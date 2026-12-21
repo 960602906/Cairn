@@ -36,12 +36,23 @@ export interface LspToolBridge {
   }>
 }
 
-async function resolveRelativePath(ctx: ToolContext, inputPath: string): Promise<string> {
+interface LspPath {
+  readonly relative: string
+  readonly workspacePath: string
+  readonly filePath: string
+}
+
+async function resolveLspPath(ctx: ToolContext, inputPath: string): Promise<LspPath> {
   const resolved = await ctx.resolvePath(inputPath)
   if (!resolved.ok) {
     throw new ToolError(resolved.code, `Invalid workspace path: ${inputPath}`, { path: inputPath })
   }
-  return resolved.path.relative
+  return {
+    relative: resolved.path.relative,
+    // 副目录文件以自身为 LSP 根启动独立实例；主目录的启动方式不变。
+    workspacePath: resolved.path.root ?? ctx.workspaceRoot,
+    filePath: resolved.path.rootRelative ?? resolved.path.relative,
+  }
 }
 
 export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInput> {
@@ -107,19 +118,19 @@ export function createLspTool(bridge: LspToolBridge): ToolDefinition<LspToolInpu
     trust: 'builtin',
 
     async normalize(input, ctx) {
-      const relative = await resolveRelativePath(ctx, input.path)
+      const path = await resolveLspPath(ctx, input.path)
       return {
-        input: { ...input, path: relative },
-        targets: { paths: [relative] },
+        input: { ...input, path: path.relative },
+        targets: { paths: [path.relative] },
       }
     },
 
     async execute(input, ctx) {
-      const relative = await resolveRelativePath(ctx, input.path)
+      const path = await resolveLspPath(ctx, input.path)
       const result = await bridge.query({
-        workspacePath: ctx.workspaceRoot,
+        workspacePath: path.workspacePath,
         operation: input.operation,
-        filePath: relative,
+        filePath: path.filePath,
         ...(input.line === undefined ? {} : { line: input.line }),
         ...(input.character === undefined ? {} : { character: input.character }),
         ...(input.symbol === undefined ? {} : { symbol: input.symbol }),

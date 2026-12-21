@@ -13,6 +13,9 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
   RpcError,
+  isFolderVirtualPath,
+  parseFolderVirtualPath,
+  toFolderVirtualPath,
   type FileSearchEntry,
   type PromptMention,
   type ResolvedMention,
@@ -40,7 +43,7 @@ export interface MentionCommands {
 }
 
 export interface MentionServiceOptions {
-  readonly storage: Pick<Storage, 'sessions' | 'projects'>
+  readonly storage: Pick<Storage, 'sessions' | 'projects' | 'projectFolders'>
   /** 列出工作区里的文件（相对路径）。默认用 ripgrep。 */
   readonly listFiles: (root: string) => Promise<string[]>
   readonly now?: () => number
@@ -198,16 +201,21 @@ export function createMentionService(options: MentionServiceOptions): MentionCom
     return record.workspacePath
   }
 
-  const searchRoot = (input: {
+  const searchRoots = (input: {
     sessionId?: string | undefined
     projectId?: string | undefined
-  }) => {
-    if (input.sessionId !== undefined) return workspace(input.sessionId)
+  }): { root: string; projectId: string } => {
+    if (input.sessionId !== undefined) {
+      const session = storage.sessions.get(input.sessionId)
+      if (!session)
+        throw new RpcError(MentionErrorCode.SessionNotFound, { sessionId: input.sessionId })
+      return { root: session.workspacePath, projectId: session.projectId }
+    }
     const project =
       input.projectId === undefined ? undefined : storage.projects.get(input.projectId)
     if (!project)
       throw new RpcError(MentionErrorCode.ProjectNotFound, { projectId: input.projectId ?? '' })
-    return project.path
+    return { root: project.path, projectId: project.projectId }
   }
 
   const filesOf = (root: string) => {
@@ -249,18 +257,27 @@ export function createMentionService(options: MentionServiceOptions): MentionCom
 
   return {
     async search({ query, limit, ...where }) {
-      const root = searchRoot(where)
-      let files: string[]
-      try {
-        files = await filesOf(root)
-      } catch {
-        return { entries: [], truncated: false }
+      const { root, projectId } = searchRoots(where)
+      const folders = storage.projectFolders.list(projectId).map((folder) => folder.path)
+      const all: string[] = []
+      for (const searchRoot of [root, ...folders]) {
+        try {
+          const files = await filesOf(searchRoot)
+          all.push(
+            ...files.map((file) =>
+              searchRoot === root ? file : toFolderVirtualPath(searchRoot, file),
+            ),
+          )
+        } catch {
+          // 单个副目录不可读时不影响其余目录。
+        }
       }
-      return searchEntries(files, query, limit ?? DEFAULT_SEARCH_LIMIT)
+      return searchEntries(all, query, limit ?? DEFAULT_SEARCH_LIMIT)
     },
 
     async expand({ sessionId, mentions }) {
       const root = workspace(sessionId)
+      const workspaceSession = storage.sessions.get(sessionId)!
       let realRoot: string
       try {
         realRoot = await fsp.realpath(root)
@@ -275,6 +292,22 @@ export function createMentionService(options: MentionServiceOptions): MentionCom
       for (const mention of mentions) {
         const relative = normalizeMentionPath(mention.path)
         if (relative === undefined) continue
+        const virtual = isFolderVirtualPath(relative) ? parseFolderVirtualPath(relative) : undefined
+        let mentionRoot = realRoot
+        let mentionRelative = relative
+        if (virtual) {
+          const mounted = storage.projectFolders
+            .list(workspaceSession.projectId)
+            .find((folder) => folder.path === virtual.root)
+          if (!mounted) continue
+          try {
+            mentionRoot = await fsp.realpath(mounted.path)
+          } catch {
+            continue
+          }
+          mentionRelative = virtual.relative
+          if (mentionRelative === '') continue
+        }
         const normalized: PromptMention = {
           path: relative,
           ...(mention.lines ? { lines: mention.lines } : {}),
@@ -282,7 +315,7 @@ export function createMentionService(options: MentionServiceOptions): MentionCom
         const key = label(normalized)
         if (seen.has(key)) continue
         seen.add(key)
-        const absolute = await resolve(realRoot, relative)
+        const absolute = await resolve(mentionRoot, mentionRelative)
         if (absolute === undefined) continue
         try {
           const stat = await fsp.stat(absolute)

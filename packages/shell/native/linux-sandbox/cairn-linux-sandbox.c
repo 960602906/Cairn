@@ -367,7 +367,7 @@ static bool apply_landlock(const char *network, char **writable, size_t writable
 static int run_command(int argc, char **argv) {
   const char *profile = NULL;
   const char *network = NULL;
-  char *writable[16];
+  char *writable[64];
   size_t writable_count = 0;
   int index = 1;
 

@@ -179,16 +179,28 @@ const MAX_PATH_LENGTH = 4096
 const MAX_CANDIDATES = 200
 
 /** 一个路径段里允许的字符。 */
-const SEGMENT = '[A-Za-z0-9_.@+#$-]+'
-const PATH_ONLY = new RegExp(`^${SEGMENT}(?:/${SEGMENT})*$`)
+const SEGMENT = '[A-Za-z0-9_.@+#$%-]+'
+const PATH_ONLY = new RegExp(`^/?${SEGMENT}(?:/${SEGMENT})*$`)
+const DRIVE_PATH_ONLY = new RegExp(`^[A-Za-z]:/${SEGMENT}(?:/${SEGMENT})*$`)
 /** 正文里扫引用：前面不能紧挨路径字符（网址、更长的路径的一部分不算）。 */
 const SCAN = new RegExp(`(?<![\\w./:@#$+-])${SEGMENT}(?:/${SEGMENT})*(?::\\d+(?:-\\d+)?)?`, 'g')
+const ABS_SCAN = new RegExp(
+  `(?<![\\w./:@#$+-])/(?:${SEGMENT}/)*${SEGMENT}(?::\\d+(?:-\\d+)?)?`,
+  'g',
+)
+const DRIVE_SCAN = new RegExp(
+  `(?<![\\w./:@#$+-])[A-Za-z]:[\\\\/](?:${SEGMENT}[\\\\/])*${SEGMENT}(?::\\d+(?:-\\d+)?)?`,
+  'g',
+)
 const LINE_SUFFIX = /:(\d+)(?:-\d+)?$/
 
 /** 最后一段是不是一个像样的文件名。 */
 function looksLikeFile(filePath: string): boolean {
   if (filePath.length === 0 || filePath.length > MAX_PATH_LENGTH) return false
-  const parts = filePath.split('/')
+  const parts = filePath
+    .replace(/^[A-Za-z]:\//, '')
+    .replace(/^\//, '')
+    .split('/')
   if (parts.some((part) => part === '' || part === '.' || part === '..')) return false
   const name = parts.at(-1) as string
   if (KNOWN_NAMES.has(name)) return true
@@ -205,9 +217,11 @@ export function parseFileRef(raw: string): FileRef | undefined {
   const text = raw.trim()
   if (text === '' || text.length > MAX_PATH_LENGTH || text.includes('://')) return undefined
   const suffix = LINE_SUFFIX.exec(text)
-  const filePath = suffix === null ? text : text.slice(0, suffix.index)
+  const rawPath = suffix === null ? text : text.slice(0, suffix.index)
+  const filePath = rawPath.replace(/\\/g, '/')
+  if (!PATH_ONLY.test(filePath) && !DRIVE_PATH_ONLY.test(filePath)) return undefined
   if (suffix !== null && Number(suffix[1]) < 1) return undefined
-  if (!PATH_ONLY.test(filePath) || !looksLikeFile(filePath)) return undefined
+  if (!looksLikeFile(filePath)) return undefined
   return suffix === null ? { path: filePath } : { path: filePath, line: Number(suffix[1]) }
 }
 
@@ -219,12 +233,17 @@ export function fileRefsInText(
   text: string,
 ): { readonly ref: FileRef; readonly start: number; readonly end: number }[] {
   const refs: { ref: FileRef; start: number; end: number }[] = []
-  for (const match of text.matchAll(SCAN)) {
-    const raw = match[0].replace(/\.+$/, '')
-    const ref = parseFileRef(raw)
-    if (ref === undefined) continue
-    refs.push({ ref, start: match.index, end: match.index + raw.length })
+  const seen = new Set<number>()
+  for (const pattern of [SCAN, ABS_SCAN, DRIVE_SCAN]) {
+    for (const match of text.matchAll(pattern)) {
+      const raw = match[0].replace(/\.+$/, '')
+      const ref = parseFileRef(raw)
+      if (ref === undefined || seen.has(match.index)) continue
+      seen.add(match.index)
+      refs.push({ ref, start: match.index, end: match.index + raw.length })
+    }
   }
+  refs.sort((a, b) => a.start - b.start)
   return refs
 }
 
