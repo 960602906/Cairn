@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复工作空间列表中置顶项目的图钉被悬停时出现的「新建会话」按钮遮挡的问题：存在「新建会话」按钮时按两个右侧操作按钮预留宽度。
+  Fixed the pinned project pin badge in the workspace list being covered by the hover "new conversation" button: reserve room for both right-side action buttons when the new-conversation button is shown.
+
 ## [0.2.8] - 2026-12-21
 
 ### Added
