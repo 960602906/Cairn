@@ -544,18 +544,37 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const mcpTools = options.resolveMcpTools?.(sessionId, init.agent)
         const agentDefinition = options.resolveAgentDefinition?.(init.agent, sessionId)
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
+        const secondaryRoots = options.resolveSecondaryRoots?.(sessionId)
         phase = 'host.init'
         await endpoint.request(
           'host.init',
           {
             ...init,
             ...(artifactsDir ? { artifactsDir } : {}),
+            ...(secondaryRoots && secondaryRoots.length > 0
+              ? { secondaryRoots: [...secondaryRoots] }
+              : {}),
             ...(agentDefinition ? { agentDefinition } : {}),
             ...(credential ? { credential: { apiKey: credential.apiKey } } : {}),
             ...(modelConfig ? { modelConfig } : {}),
             ...(permissionRules ? { permissionRules } : {}),
             ...(permissionMode ? { permissionMode } : {}),
-            ...(checkpoints ? { checkpoints } : {}),
+            ...(checkpoints
+              ? {
+                  checkpoints: {
+                    ...checkpoints,
+                    ...(checkpoints.secondary && checkpoints.secondary.length > 0
+                      ? {
+                          secondary: [...checkpoints.secondary].map((folder) => ({
+                            path: folder.path,
+                            gitDir: folder.gitDir,
+                            ref: folder.ref,
+                          })),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
             ...(git ? { git: { binary: git.binary, ...(git.env ? { env: git.env } : {}) } } : {}),
             ...(instructions ? { instructions } : {}),
             ...(hooks && hooks.length > 0 ? { hooks: [...hooks] } : {}),

@@ -21,12 +21,18 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { FileTreeEntry, ProjectSummary } from '@cairn/protocol'
+import {
+  parseFolderVirtualPath,
+  toFolderVirtualPath,
+  type FileTreeEntry,
+  type ProjectSummary,
+} from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { FileTypeIcon, FolderTypeIcon } from './file-icons.js'
 import { fileDragProps } from './file-drag.js'
 import { gitStatusDisplayLetter, gitStatusToneClass } from './git-working-model.js'
 import { projectDisplayName } from './project-name.js'
+import { lastSegment } from './paths.js'
 import {
   buildWorkingTreeDecorationMap,
   refreshGitWorkingStatus,
@@ -112,6 +118,17 @@ export function FileTreeBrowser({
       buildWorkingTreeDecorationMap(gitWorkingStatus?.isRepo ? gitWorkingStatus.files : undefined),
     [gitWorkingStatus],
   )
+  const folderRoots = useMemo(() => project?.folders ?? [], [project?.folders])
+  const rootEntries = useMemo<readonly FileTreeEntry[]>(
+    () =>
+      folderRoots.map((root) => ({
+        path: toFolderVirtualPath(root),
+        name: lastSegment(root) || root,
+        kind: 'dir',
+        hidden: false,
+      })),
+    [folderRoots],
+  )
   const [children, setChildren] = useState<Children>({})
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['']))
   const [loading, setLoading] = useState<ReadonlySet<string>>(() => new Set())
@@ -163,13 +180,14 @@ export function FileTreeBrowser({
     if (treeKey.current === key) return
     treeKey.current = key
     setChildren({})
-    setExpanded(new Set(['']))
+    setExpanded(new Set(['', ...rootEntries.map((entry) => entry.path)]))
     setSelected('')
     setQuery('')
     setError(null)
     void load('', true)
-    // 只在新项目、隐藏项开关或面板首次打开时重置，不跟随 children/load 的引用变化。
-  }, [active, project?.projectId, showHidden])
+    for (const root of rootEntries) void load(root.path, true)
+    // 只在新项目、隐藏项开关、副目录变化或面板首次打开时重置。
+  }, [active, project?.projectId, showHidden, folderRoots.join('\0')])
 
   const toggle = (entry: FileTreeEntry) => {
     setSelected(entry.path)
@@ -274,7 +292,12 @@ export function FileTreeBrowser({
   }
 
   const copyPath = (path: string) => {
-    const full = project ? `${project.path.replace(/[\\/]+$/, '')}/${path}` : path
+    const folder = parseFolderVirtualPath(path)
+    const full = folder
+      ? join(folder.root, folder.relative)
+      : project
+        ? `${project.path.replace(/[\\/]+$/, '')}/${path}`
+        : path
     void navigator.clipboard?.writeText(full)
   }
 
@@ -293,11 +316,16 @@ export function FileTreeBrowser({
     for (const [dir, entries] of Object.entries(children)) {
       filtered[dir] = entries.filter((entry) => entry.name.toLowerCase().includes(needle))
     }
+    filtered['\0roots'] = rootEntries.filter(
+      (entry) =>
+        query.trim() === '' || entry.name.toLowerCase().includes(query.trim().toLowerCase()),
+    )
     return filtered
-  }, [children, query])
+  }, [children, query, rootEntries])
 
   const renderRows = (dir: string, depth: number): ReactNode => {
     const entries = visible[dir] ?? []
+    const isRoot = dir === '\0roots'
     return entries.map((entry) => {
       const isDir = entry.kind === 'dir'
       const isExpanded = expanded.has(entry.path)
@@ -355,6 +383,11 @@ export function FileTreeBrowser({
               title={entry.path}
             >
               {entry.name}
+              {isRoot && (
+                <span className="shrink-0 rounded-xs bg-accent-soft px-1 text-micro text-muted">
+                  {t('fileTree.secondaryFolder')}
+                </span>
+              )}
             </span>
             {dirDirty && (
               <span
@@ -377,42 +410,44 @@ export function FileTreeBrowser({
                 {gitStatusDisplayLetter(gitFile.code)}
               </span>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={t('fileTree.actions')}
-                  onClick={(event) => event.stopPropagation()}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
-                >
-                  <MoreHorizontal />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" onClick={(event) => event.stopPropagation()}>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    setRenameTarget(entry)
-                    setRenameValue(entry.name)
-                  }}
-                >
-                  <Pencil />
-                  {t('fileTree.rename')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => copyPath(entry.path)}>
-                  <Copy />
-                  {t('fileTree.copyPath')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => reveal(entry.path)}>
-                  <FolderOpen />
-                  {t('fileTree.reveal')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem tone="danger" onSelect={() => setDeleteTarget(entry)}>
-                  <Trash2 />
-                  {t('fileTree.delete')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {!isRoot && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t('fileTree.actions')}
+                    onClick={(event) => event.stopPropagation()}
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-raise hover:text-fg focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
+                  >
+                    <MoreHorizontal />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" onClick={(event) => event.stopPropagation()}>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setRenameTarget(entry)
+                      setRenameValue(entry.name)
+                    }}
+                  >
+                    <Pencil />
+                    {t('fileTree.rename')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => copyPath(entry.path)}>
+                    <Copy />
+                    {t('fileTree.copyPath')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => reveal(entry.path)}>
+                    <FolderOpen />
+                    {t('fileTree.reveal')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem tone="danger" onSelect={() => setDeleteTarget(entry)}>
+                    <Trash2 />
+                    {t('fileTree.delete')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
           {isDir && isExpanded ? <ul>{renderRows(entry.path, depth + 1)}</ul> : null}
         </li>
@@ -521,12 +556,15 @@ export function FileTreeBrowser({
           <p role="status" className="px-3 py-2 text-note text-muted">
             {t('fileTree.loading')}
           </p>
-        ) : (visible[''] ?? []).length === 0 ? (
+        ) : (visible[''] ?? []).length === 0 && rootEntries.length === 0 ? (
           <p className="px-3 py-2 text-note text-faint">
             {t(query.trim() === '' ? 'fileTree.empty' : 'fileTree.noMatches')}
           </p>
         ) : (
-          <ul>{renderRows('', 0)}</ul>
+          <ul>
+            {rootEntries.length > 0 && renderRows('\0roots', 0)}
+            {renderRows('', 0)}
+          </ul>
         )}
       </div>
 

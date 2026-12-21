@@ -165,7 +165,8 @@ describe('run_command', () => {
     expect(registry.validate('run_command', { command: '  ' }).ok).toBe(false)
     expect(registry.validate('run_command', { command: 'ls', timeoutSeconds: 0 }).ok).toBe(false)
     expect(registry.validate('run_command', { command: 'ls', timeoutSeconds: 601 }).ok).toBe(false)
-    expect(registry.validate('run_command', { command: 'ls', cwd: '/' }).ok).toBe(false)
+    expect(registry.validate('run_command', { command: 'ls', bogus: 1 }).ok).toBe(false)
+    expect(registry.validate('run_command', { command: 'ls', cwd: '/tmp' }).ok).toBe(true)
   })
 
   it('规范化给出命令；审批预览', async () => {

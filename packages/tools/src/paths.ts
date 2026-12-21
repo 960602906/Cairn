@@ -1,6 +1,7 @@
 /**
  * Node 版的工作区路径解析（M1-06b 的 `resolveWorkspacePath` + `fs.realpath`）。
  */
+import fsCallback from 'node:fs'
 import fs from 'node:fs/promises'
 import nodePath from 'node:path'
 import {
@@ -14,7 +15,13 @@ import {
   type ToolContext,
   type WorkspacePath,
 } from '@cairn/core'
-import { stripArtifactVirtualPrefix, toArtifactVirtualPath } from '@cairn/protocol'
+import {
+  isFolderVirtualPath,
+  parseFolderVirtualPath,
+  toFolderVirtualPath,
+  stripArtifactVirtualPrefix,
+  toArtifactVirtualPath,
+} from '@cairn/protocol'
 
 export const PATH_STYLE: PathStyle = pathStyleFor(process.platform)
 
@@ -27,6 +34,15 @@ const isNotFound = (error: unknown) => {
 export const nodePathFileSystem: PathFileSystem = {
   async realpath(path) {
     try {
+      // Windows 8.3 短文件名必须按系统 API 展开，否则会绕过根目录校验。
+      if (process.platform === 'win32') {
+        return await new Promise<string>((resolve, reject) => {
+          fsCallback.realpath.native(path, (error, resolved) => {
+            if (error) reject(error)
+            else resolve(resolved.toString())
+          })
+        })
+      }
       return await fs.realpath(path)
     } catch (error) {
       if (isNotFound(error)) return undefined
@@ -59,6 +75,11 @@ export interface PathResolverOptions {
    * 子运行写入子目录（如 `runs/<runId>`）：给出时子运行默认写入该子目录，读取根或其他子运行产物时标为只读。
    */
   readonly artifactWriteSubdir?: string | (() => string | undefined)
+  /**
+   * 项目挂载的副目录（多目录工作区）。这些目录与当前工作区一样可读写；
+   * 每次解析时读取，挂载关系变化后无需重启宿主。
+   */
+  readonly extraRoots?: () => readonly string[]
 }
 
 function toVirtualResolution(resolved: PathResolution, readOnly?: boolean): PathResolution {
@@ -82,6 +103,7 @@ export function createPathResolver(
   const options = typeof styleOrOptions === 'string' ? { style: styleOrOptions } : styleOrOptions
   const style = options.style ?? PATH_STYLE
   const readOnlyRoots = options.readOnlyRoots ?? (() => [])
+  const extraRoots = options.extraRoots ?? (() => [])
   const rawArtifactsDir = options.artifactsDir
   const getArtifactsDir = (): string | undefined =>
     typeof rawArtifactsDir === 'function' ? rawArtifactsDir() : rawArtifactsDir
@@ -91,6 +113,8 @@ export function createPathResolver(
     return val?.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   }
   const fsOptions = { style, fs: nodePathFileSystem }
+  const isAbsoluteInput = (input: string) =>
+    style === 'posix' ? input.startsWith('/') : /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(input)
 
   const resolveArtifactSubpath = async (dir: string, sub: string): Promise<PathResolution> => {
     const writeSubdir = getWriteSubdir()
@@ -127,6 +151,31 @@ export function createPathResolver(
     return toVirtualResolution(scopedCandidate)
   }
 
+  /** 副目录：绝对路径或 `@folder/…` 虚拟路径，按各自根目录做完整的符号链接/悬空链接校验。 */
+  const resolveExtraRoot = async (input: string): Promise<PathResolution> => {
+    const parsed = isFolderVirtualPath(input) ? parseFolderVirtualPath(input) : undefined
+    const requested = parsed?.root ?? (isAbsoluteInput(input) ? input : undefined)
+    if (requested === undefined) return { ok: false, code: PathErrorCode.OutsideWorkspace }
+    for (const root of extraRoots()) {
+      const insideRoot = await resolveWorkspacePath(root, requested, fsOptions)
+      if (!insideRoot.ok) continue
+      const target = parsed?.relative ?? (isAbsoluteInput(input) ? input : '.')
+      const resolved = await resolveWorkspacePath(root, target, fsOptions)
+      if (!resolved.ok) return resolved
+      const rel = resolved.path.relative === '.' ? '' : resolved.path.relative
+      return {
+        ok: true,
+        path: {
+          absolute: resolved.path.absolute,
+          relative: toFolderVirtualPath(root, rel),
+          root,
+          rootRelative: rel,
+        },
+      }
+    }
+    return { ok: false, code: PathErrorCode.OutsideWorkspace }
+  }
+
   return async (input) => {
     const artifactSub = stripArtifactVirtualPrefix(input)
     if (artifactSub !== undefined) {
@@ -134,6 +183,7 @@ export function createPathResolver(
       if (!dir) return { ok: false, code: PathErrorCode.OutsideWorkspace }
       return resolveArtifactSubpath(dir, artifactSub)
     }
+    if (isFolderVirtualPath(input)) return resolveExtraRoot(input)
     const primary = await resolveWorkspacePath(workspaceRoot, input, fsOptions)
     const roots = readOnlyRoots()
     if (primary.ok) {
@@ -141,7 +191,14 @@ export function createPathResolver(
         const inside = await resolveWorkspacePath(root, primary.path.absolute, fsOptions)
         if (inside.ok) return { ok: true, path: primary.path, readOnly: true }
       }
-      return primary
+      return {
+        ok: true,
+        path: {
+          ...primary.path,
+          root: workspaceRoot,
+          rootRelative: primary.path.relative === '.' ? '' : primary.path.relative,
+        },
+      }
     }
     if (primary.code !== PathErrorCode.OutsideWorkspace) return primary
     const artifactsDir = getArtifactsDir()
@@ -160,6 +217,8 @@ export function createPathResolver(
       const extra = await resolveWorkspacePath(root, input, fsOptions)
       if (extra.ok) return { ok: true, path: extra.path, readOnly: true }
     }
+    const extra = await resolveExtraRoot(input)
+    if (extra.ok) return extra
     return primary
   }
 }

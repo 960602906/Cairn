@@ -348,6 +348,11 @@ const payloadSchemas = {
     nestedRepos: z.array(z.string()).optional(),
     /** `git add` 等步骤的非致命警告（P1-6）。 */
     warnings: z.string().optional(),
+    /**
+     * 多目录工作区：副目录的检查点提交，键为副目录绝对路径。主目录检查点仍是 `checkpointId`。
+     * 恢复时按这里的提交逐个恢复副目录，不改变主目录 Git 历史。
+     */
+    roots: z.record(z.string(), z.string()).optional(),
   }),
   'checkpoint.restored': z.object({
     checkpointId: Id,

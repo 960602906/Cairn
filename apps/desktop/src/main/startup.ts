@@ -6,7 +6,7 @@
  * 单实例锁与 AppUserModelID 必须在此之前完成：第二实例不能打开数据库，也不能创建窗口。
  */
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
 import { type McpStatusEvent, type PermissionMode } from '@cairn/protocol'
 import { MIGRATIONS } from '@cairn/storage'
@@ -48,6 +48,7 @@ import { createActivityService } from './services/activity-service.js'
 import { createChangeService } from './services/change-service.js'
 import { createChangeSetService } from './services/change-set-service.js'
 import { createCommandService } from './services/command-service.js'
+import { isFolderCwd, sameCommandCwd } from './services/command-cwd.js'
 import { createCheckpointService } from './services/checkpoint-service.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { createLocalKeyStore } from './services/credential-store.js'
@@ -256,11 +257,9 @@ const commandService = createCommandService({
   isAllowedCwd: async (sessionId, cwd) => {
     const session = storage.sessions.get(sessionId)
     if (!session) return false
-    const same = (a: string, b: string) =>
-      process.platform === 'win32'
-        ? resolve(a).toLowerCase() === resolve(b).toLowerCase()
-        : resolve(a) === resolve(b)
+    const same = sameCommandCwd
     if (same(cwd, session.workspacePath)) return true
+    if (isFolderCwd(storage.projectFolders.list(session.projectId), cwd)) return true
     return (await workspaces.list()).some(
       (workspace) => workspace.sessionId === sessionId && same(cwd, workspace.path),
     )

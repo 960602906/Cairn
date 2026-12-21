@@ -34,6 +34,8 @@ export interface BuiltinToolsOptions {
   readonly binDir: string
   /** 测试用：替换 shell 选择。 */
   readonly selectShell?: (preference: ShellPreference) => Promise<ShellInfo>
+  /** 项目副目录（多目录工作区）：workspace-write 沙箱里与工作区同等可写。 */
+  readonly getSecondaryRoots?: () => readonly string[]
 }
 
 /**
@@ -114,6 +116,7 @@ export function createBuiltinTools(
     }
     registerExecuteTools(registry, {
       shell: selected,
+      ...(options.getSecondaryRoots ? { writableRoots: options.getSecondaryRoots } : {}),
       ...(artifactsDir ? { extraEnv: { [ARTIFACT_DIR_ENV]: artifactsDir } } : {}),
       // 降级后不再把执行器交给 run_command：命令以应用用户权限运行，卡片标注“未沙箱化”
       ...(executeSandbox ? { sandbox: () => (sandboxBroken ? undefined : executeSandbox) } : {}),

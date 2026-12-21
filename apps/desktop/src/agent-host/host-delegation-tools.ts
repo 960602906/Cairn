@@ -98,6 +98,7 @@ interface DelegationInit {
   readonly agent: RunAgentRef
   readonly mode: 'interactive' | 'unattended'
   readonly artifactsDir?: string | undefined
+  readonly secondaryRoots?: readonly string[] | undefined
   readonly shell?: 'auto' | 'cmd' | undefined
   readonly hooks?: readonly HookConfig[] | undefined
   readonly git?:
@@ -338,6 +339,7 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
           workspaceRoot: workspace.path,
           resolvePath: createPathResolver(workspace.path, {
             readOnlyRoots: () => roots,
+            extraRoots: () => options.getSecondaryRoots?.() ?? init.secondaryRoots ?? [],
             ...(init.artifactsDir
               ? {
                   artifactsDir: init.artifactsDir,

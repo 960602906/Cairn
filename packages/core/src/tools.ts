@@ -42,8 +42,12 @@ export type JsonSchema = Readonly<Record<string, unknown>>
 export interface WorkspacePath {
   /** 规范化后的绝对路径。 */
   readonly absolute: string
-  /** 相对工作区根目录的路径，使用 `/` 分隔。 */
+  /** 相对工作区根目录的路径，使用 `/` 分隔；副目录用 `@folder/…` 虚拟路径。 */
   readonly relative: string
+  /** 解析时实际使用的根目录；省略时就是会话工作区。 */
+  readonly root?: string
+  /** 相对实际根目录的路径；副目录里是相对副目录的路径。 */
+  readonly rootRelative?: string
 }
 
 /** 路径校验结果：越界等情况返回错误码，不抛出。 */
@@ -67,6 +71,8 @@ export interface CheckpointInfo {
   readonly nestedRepos: readonly string[]
   /** `git add` 等步骤的非致命警告，没有时为空字符串。 */
   readonly warnings: string
+  /** 副目录各自的检查点提交，键为副目录绝对路径。 */
+  readonly roots?: Readonly<Record<string, string>>
 }
 
 export interface ToolCheckpoints {

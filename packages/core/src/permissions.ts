@@ -12,6 +12,7 @@
  */
 import {
   isArtifactVirtualPath,
+  parseFolderVirtualPath,
   type PermissionEffect,
   type PermissionMode,
   type PermissionRule,
@@ -95,7 +96,16 @@ export function ruleMatches(
   if (match.path) {
     const paths = subject.targets.paths ?? []
     if (paths.length === 0) return false
-    const matches = (p: string) => match.path!.some((g) => matchGlob(g, p, { caseInsensitive }))
+    const matches = (p: string) => {
+      const folder = parseFolderVirtualPath(p)
+      const absolute =
+        folder === undefined ? undefined : `${folder.root}/${folder.relative}`.replace(/\/+$/, '')
+      return match.path!.some(
+        (g) =>
+          matchGlob(g, p, { caseInsensitive }) ||
+          (absolute !== undefined && matchGlob(g, absolute, { caseInsensitive })),
+      )
+    }
     if (strict ? !paths.every(matches) : !paths.some(matches)) return false
   }
   if (match.command) {

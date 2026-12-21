@@ -18,6 +18,7 @@ import { createMemoriesStore } from './repositories/memories.js'
 import { createMessagesStore } from './repositories/messages.js'
 import { createOperationsStores } from './repositories/operations.js'
 import { createPermissionRulesStore } from './repositories/permission-rules.js'
+import { createProjectFoldersStore } from './repositories/project-folders.js'
 import { createProjectsStore } from './repositories/projects.js'
 import { createRunSnapshotsStore } from './repositories/run-snapshots.js'
 import { createSessionsStore } from './repositories/sessions.js'
@@ -75,6 +76,7 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
   const messagesStore = createMessagesStore(context)
   const operationStores = createOperationsStores(context)
   const projectStore = createProjectsStore(context)
+  const projectFoldersStore = createProjectFoldersStore(context)
   const permissionRuleStore = createPermissionRulesStore(context)
   const runSnapshotStore = createRunSnapshotsStore(context)
   const sessionViewSnapshotStore = createSessionViewSnapshotsStore(context)
@@ -84,6 +86,8 @@ export function openSqliteStorage(options: SqliteStorageOptions): SqliteStorage 
     migration,
 
     projects: projectStore.projects,
+
+    projectFolders: projectFoldersStore.projectFolders,
 
     sessions: sessionStore.sessions,
 

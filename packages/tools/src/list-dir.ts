@@ -126,16 +126,19 @@ export const listDirTool: ToolDefinition<ListDirInput> = {
     const depth = input.depth ?? LIST_DIR_DEFAULT_DEPTH
     const limit = input.limit ?? LIST_DIR_DEFAULT_LIMIT
     const artifactTarget = isArtifactVirtualPath(target.relative)
-    const prefix = target.relative === '.' || artifactTarget ? '' : target.relative
+    const localRelative = target.rootRelative ?? target.relative
+    const prefix =
+      target.relative === '.' || localRelative === '.' || artifactTarget ? '' : localRelative
 
     // 工作区根目录到目标目录之间（不含目标）的 .gitignore；会话产物目录不读工作区 .gitignore。
     const matchers: Matcher[] = []
     if (!artifactTarget) {
       const root = await resolveOrThrow(ctx, '.')
+      const rootAbsolute = target.root ?? root.absolute
       const parts = prefix === '' ? [] : prefix.split('/')
       for (let i = 0; i < parts.length; i++) {
         const base = parts.slice(0, i).join('/')
-        const m = await loadGitignore(nodePath.join(root.absolute, ...parts.slice(0, i)), base)
+        const m = await loadGitignore(nodePath.join(rootAbsolute, ...parts.slice(0, i)), base)
         if (m) matchers.push(m)
       }
     }

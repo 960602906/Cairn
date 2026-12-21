@@ -164,8 +164,17 @@ export async function runLinuxSandboxCommand(
     try {
       const realTempDir = await resolveSandboxDirectory(tempDir, 'temporary')
       const realWorkspaceDir = await resolveSandboxDirectory(input.cwd, 'workspace')
+      const extraWritable = await Promise.all(
+        policy.profile === 'workspace-write'
+          ? (input.writableRoots ?? []).map((root) =>
+              resolveSandboxDirectory(root, 'writable root'),
+            )
+          : [],
+      )
       const writable =
-        policy.profile === 'workspace-write' ? [realTempDir, realWorkspaceDir] : [realTempDir]
+        policy.profile === 'workspace-write'
+          ? [realTempDir, realWorkspaceDir, ...extraWritable]
+          : [realTempDir]
       const tree: ProcessTree = await (
         options.processTree ?? (() => createProcessTree({ platform: 'linux' }))
       )()

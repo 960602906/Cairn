@@ -106,11 +106,27 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     return out
   }
 
+  /** 一条检查点事件里记录的副目录提交（旧事件没有 roots 时为空）。 */
+  function rootsForEvent(sessionId: string, checkpointId: string): Record<string, string> {
+    for (const event of [...events.readAfter(sessionId, 0)].reverse()) {
+      if (
+        event.type === EventTypes.CHECKPOINT_CREATED &&
+        event.payload.checkpointId === checkpointId
+      ) {
+        return event.payload.roots ?? {}
+      }
+    }
+    return {}
+  }
+
   /** 核对后在项目上独占执行：预览与恢复都会在影子仓库中创建检查点。 */
   async function exclusive<T>(
     sessionId: string,
     checkpointId: string,
-    task: (repo: Pick<ShadowRepo, 'preview' | 'restore'>) => Promise<T>,
+    task: (repos: {
+      main: Pick<ShadowRepo, 'preview' | 'restore'>
+      folders: readonly { path: string; repo: Pick<ShadowRepo, 'preview' | 'restore'> }[]
+    }) => Promise<T>,
   ): Promise<T> {
     const session = requireSession(sessionId)
     const location = options.location(sessionId)
@@ -132,7 +148,19 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
         workTree: session.workspacePath,
         ref: location.ref,
       })
-      return await task(repo)
+      const folders = await Promise.all(
+        (location.secondary ?? [])
+          .filter((folder) => rootsForEvent(sessionId, checkpointId)[folder.path] !== undefined)
+          .map(async (folder) => ({
+            path: folder.path,
+            repo: await options.open({
+              gitDir: folder.gitDir,
+              workTree: folder.path,
+              ref: folder.ref,
+            }),
+          })),
+      )
+      return await task({ main: repo, folders })
     } catch (error) {
       throw toRpcError(error)
     } finally {
@@ -213,16 +241,46 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     }
   }
 
-  const toPlan = (plan: Awaited<ReturnType<ShadowRepo['preview']>>): CheckpointRestorePlan => ({
+  const toPlan = (
+    plan: Awaited<ReturnType<ShadowRepo['preview']>>,
+    folders: readonly { path: string; plan: Awaited<ReturnType<ShadowRepo['preview']>> }[] = [],
+  ): CheckpointRestorePlan => ({
     before: plan.before,
-    files: plan.changes.map(({ path, status }) => ({ path, status })),
+    files: [
+      ...plan.changes.map(({ path, status }) => ({ path, status })),
+      ...folders.flatMap(({ path: root, plan: folderPlan }) =>
+        folderPlan.changes.map(({ path, status }) => ({
+          path: `@folder/${encodeURIComponent(root)}/${path}`,
+          status,
+        })),
+      ),
+    ],
+    ...(folders.length > 0
+      ? {
+          roots: Object.fromEntries(
+            folders.map(({ path, plan: folderPlan }) => [path, folderPlan.before]),
+          ),
+        }
+      : {}),
   })
 
   return {
     list: ({ sessionId }) => ({ checkpoints: list(sessionId) }),
 
     preview: ({ sessionId, checkpointId }) =>
-      exclusive(sessionId, checkpointId, async (repo) => toPlan(await repo.preview(checkpointId))),
+      exclusive(sessionId, checkpointId, async ({ main, folders }) =>
+        toPlan(
+          await main.preview(checkpointId),
+          await Promise.all(
+            folders.map(async ({ path, repo }) => ({
+              path,
+              plan: await repo.preview(
+                rootsForEvent(sessionId, checkpointId)[path] ?? checkpointId,
+              ),
+            })),
+          ),
+        ),
+      ),
 
     async create({ sessionId, workTree }) {
       const session = requireSession(sessionId)
@@ -246,6 +304,24 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
           ref: location.ref,
         })
         const result = await repo.checkpoint('before merge')
+        const folderResults = await Promise.all(
+          (location.secondary ?? []).map(async (folder) => ({
+            path: folder.path,
+            repo: await options.open({
+              gitDir: folder.gitDir,
+              workTree: folder.path,
+              ref: folder.ref,
+            }),
+          })),
+        )
+        const roots = Object.fromEntries(
+          await Promise.all(
+            folderResults.map(async ({ path, repo }) => {
+              const result = await repo.checkpoint('before merge')
+              return [path, result.commit] as const
+            }),
+          ),
+        )
         events.publish([
           {
             v: 1,
@@ -259,6 +335,7 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
               ...(result.skippedLarge.length > 0 ? { skippedLarge: [...result.skippedLarge] } : {}),
               ...(result.nestedRepos.length > 0 ? { nestedRepos: [...result.nestedRepos] } : {}),
               ...(result.warnings !== '' ? { warnings: result.warnings } : {}),
+              ...(Object.keys(roots).length > 0 ? { roots } : {}),
             },
           },
         ])
@@ -271,15 +348,25 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
     },
 
     restore: ({ sessionId, checkpointId }) =>
-      exclusive(sessionId, checkpointId, async (repo) => {
-        const plan = toPlan(await repo.restore(checkpointId))
+      exclusive(sessionId, checkpointId, async ({ main, folders }) => {
+        const folderPlans = await Promise.all(
+          folders.map(async ({ path, repo }) => ({
+            path,
+            plan: await repo.restore(rootsForEvent(sessionId, checkpointId)[path] ?? checkpointId),
+          })),
+        )
+        const plan = toPlan(await main.restore(checkpointId), folderPlans)
         syncChanges(sessionId, checkpointId)
         const header = { v: 1 as const, sessionId, runId: sessionId, ts: now() }
         events.publish([
           {
             ...header,
             type: EventTypes.CHECKPOINT_CREATED,
-            payload: { checkpointId: plan.before, reason: 'before_restore' },
+            payload: {
+              checkpointId: plan.before,
+              reason: 'before_restore',
+              ...(plan.roots ? { roots: plan.roots } : {}),
+            },
           },
           {
             ...header,

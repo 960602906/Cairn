@@ -80,6 +80,7 @@ describe('openSqliteStorage', () => {
         '0043_session-message-system-sender',
         '0044_project-trust',
         '0045_session-workspace-reclaimed',
+        '0046_project-folders',
       ],
     })
     storage.close()
@@ -113,6 +114,7 @@ describe('openSqliteStorage', () => {
       'memory_search_fts_idx',
       'memory_vectors',
       'permission_rules',
+      'project_folders',
       'projects',
       'provider_configs',
       'run_snapshots',
@@ -392,6 +394,7 @@ describe('openSqliteStorage', () => {
       '0043_session-message-system-sender',
       '0044_project-trust',
       '0045_session-workspace-reclaimed',
+      '0046_project-folders',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     expect(storage.projects.get('p1')?.trustState).toBe('unknown')

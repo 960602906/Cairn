@@ -355,6 +355,8 @@ function setup(
     clone: vi.fn(async () => ({ project: PROJECT })),
     update: vi.fn(() => PROJECT),
     remove: vi.fn(() => ({})),
+    addFolder: vi.fn(() => PROJECT),
+    removeFolder: vi.fn(() => PROJECT),
     ensureDefault: vi.fn(() => undefined),
   }
   settings = {

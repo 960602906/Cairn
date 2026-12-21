@@ -10,6 +10,8 @@ import path from 'node:path'
 import {
   FILE_CONTENT_MAX_CHARS,
   RpcError,
+  parseFolderVirtualPath,
+  toFolderVirtualPath,
   type FileContent,
   type FileTreeEntry,
   type FileTreeEntryKind,
@@ -57,7 +59,7 @@ export interface FileCommands {
 }
 
 export interface FileServiceOptions {
-  readonly storage: Pick<Storage, 'projects'>
+  readonly storage: Pick<Storage, 'projects' | 'projectFolders'>
   /** 在系统文件管理器中定位路径；测试可注入。 */
   readonly revealPath?: (absolutePath: string) => void
   /** 列出项目内文件（相对路径，遵守 .gitignore）；用于解析正文里的裸文件名。 */
@@ -210,13 +212,54 @@ export function createFileService(options: FileServiceOptions): FileCommands {
     }
   }
 
+  const folderRoot = async (projectId: string, requested: string): Promise<string | undefined> => {
+    for (const folder of storage.projectFolders.list(projectId)) {
+      try {
+        const real = await fsp.realpath(folder.path)
+        const requestedReal = await fsp.realpath(requested).catch(() => requested)
+        if (sameOrInside(real, requestedReal)) return real
+      } catch {
+        // 副目录被移走时按未挂载处理；界面里的失效条目不会让其他路径失败。
+      }
+    }
+    return undefined
+  }
+
   const resolveTarget = async (
     projectId: string,
     input: string | undefined,
     options: { allowRoot: boolean; mustExist: boolean },
   ): Promise<{ root: string; relative: string; absolute: string }> => {
-    const root = await projectRoot(projectId)
-    const relative = normalizeRelative(input)
+    const mainRoot = await projectRoot(projectId)
+    let root = mainRoot
+    let relative: string
+    const virtual = input ? parseFolderVirtualPath(input) : undefined
+    const absoluteInput =
+      input !== undefined &&
+      (path.isAbsolute(input) || /^[A-Za-z]:[\\/]/.test(input) || input.startsWith('\\'))
+    if (virtual !== undefined) {
+      const mounted = await folderRoot(projectId, virtual.root)
+      if (mounted === undefined) {
+        throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input ?? '' })
+      }
+      root = mounted
+      relative = normalizeRelative(virtual.relative)
+      if (relative === '' && !options.allowRoot) {
+        throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input ?? '' })
+      }
+    } else if (absoluteInput && input !== undefined) {
+      const mounted = await folderRoot(projectId, input)
+      if (mounted === undefined) {
+        throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
+      }
+      root = mounted
+      relative = path.relative(mounted, path.resolve(input)).replace(/\\/g, '/')
+      if (relative === '' && !options.allowRoot) {
+        throw new RpcError(FileServiceErrorCode.InvalidPath, { path: input })
+      }
+    } else {
+      relative = normalizeRelative(input)
+    }
     if (relative === '' && !options.allowRoot) {
       throw new RpcError(FileServiceErrorCode.InvalidPath, { path: relative })
     }
@@ -259,6 +302,7 @@ export function createFileService(options: FileServiceOptions): FileCommands {
 
   return {
     async list(input) {
+      const root = await projectRoot(input.projectId)
       const target = await resolveTarget(input.projectId, input.path, {
         allowRoot: true,
         mustExist: true,
@@ -300,8 +344,11 @@ export function createFileService(options: FileServiceOptions): FileCommands {
             kind = 'file'
           }
         }
+        const childRelative =
+          target.relative === '' ? dirent.name : `${target.relative}/${dirent.name}`
         entries.push({
-          path: target.relative === '' ? dirent.name : `${target.relative}/${dirent.name}`,
+          path:
+            target.root === root ? childRelative : toFolderVirtualPath(target.root, childRelative),
           name: dirent.name,
           kind,
           hidden,
@@ -330,7 +377,10 @@ export function createFileService(options: FileServiceOptions): FileCommands {
             mustExist: true,
           })
           if ((await fsp.stat(target.absolute)).isFile()) {
-            resolved[candidate] = target.relative
+            resolved[candidate] =
+              target.root === root
+                ? target.relative
+                : toFolderVirtualPath(target.root, target.relative)
             continue
           }
         } catch {
