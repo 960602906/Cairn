@@ -13,7 +13,7 @@ import {
  */
 describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
   it('保留全部请求与事件', () => {
-    expect(Object.keys(MainForRenderer.requests)).toHaveLength(191)
+    expect(Object.keys(MainForRenderer.requests)).toHaveLength(195)
     expect(Object.keys(MainForRenderer.events)).toHaveLength(16)
 
     for (const name of [
@@ -62,6 +62,10 @@ describe('MainForRenderer 契约（renderer-main 拆分后）', () => {
       'command.unsubscribeOutput',
       'terminal.info',
       'schedule.list',
+      'hooks.status',
+      'hooks.trust',
+      'hooks.revoke',
+      'hooks.test',
     ] as const) {
       expect(MainForRenderer.requests[name], name).toBeDefined()
     }

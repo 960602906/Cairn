@@ -16,6 +16,7 @@ import {
 import type {
   ArtifactRecordView,
   GoalView,
+  HookExecutionView,
   PipelineStageView,
   PipelineView,
   ReviewLoopView,
@@ -484,6 +485,64 @@ export function reduceWorkflow(view: SessionView, event: PersistedEvent): Sessio
               },
             }),
       }
+    }
+
+    case EventTypes.HOOK_STARTED: {
+      const { hookExecutionId, hookId, eventName, scope, toolCallId, toolName } = event.payload
+      const existing = view.hookExecutions ?? []
+      if (existing.some((item) => item.hookExecutionId === hookExecutionId)) return undefined
+      const entry: HookExecutionView = {
+        hookExecutionId,
+        hookId,
+        eventName,
+        scope,
+        status: 'running',
+        ...(toolCallId === undefined ? {} : { toolCallId }),
+        ...(toolName === undefined ? {} : { toolName }),
+        seq: event.seq,
+        runId: event.runId,
+        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
+      }
+      return { ...view, hookExecutions: [...existing, entry] }
+    }
+
+    case EventTypes.HOOK_FINISHED: {
+      const {
+        hookExecutionId,
+        hookId,
+        eventName,
+        scope,
+        decision,
+        durationMs,
+        exitCode,
+        reasonSummary,
+        toolCallId,
+        toolName,
+        limitReached,
+      } = event.payload
+      const existing = view.hookExecutions ?? []
+      const index = existing.findIndex((item) => item.hookExecutionId === hookExecutionId)
+      const finished: HookExecutionView = {
+        hookExecutionId,
+        hookId,
+        eventName,
+        scope,
+        status: decision,
+        durationMs,
+        ...(exitCode === undefined ? {} : { exitCode }),
+        ...(reasonSummary === undefined ? {} : { reasonSummary }),
+        ...(toolCallId === undefined ? {} : { toolCallId }),
+        ...(toolName === undefined ? {} : { toolName }),
+        ...(limitReached === undefined ? {} : { limitReached }),
+        seq: index >= 0 ? existing[index]!.seq : event.seq,
+        runId: event.runId,
+        ...(event.turnId === undefined ? {} : { turnId: event.turnId }),
+      }
+      const next =
+        index >= 0
+          ? [...existing.slice(0, index), finished, ...existing.slice(index + 1)]
+          : [...existing, finished]
+      return { ...view, hookExecutions: next }
     }
 
     default:

@@ -4,6 +4,7 @@ import { approvalEvents, approvalRequests } from './approval.js'
 import { filesEvents, filesRequests } from './files.js'
 import { githubRequests } from './github.js'
 import { goalRequests } from './goal.js'
+import { hooksRequests } from './hooks.js'
 import { inspectRequests } from './inspect.js'
 import { integrationsEvents, integrationsRequests } from './integrations.js'
 import { memoryEvents, memoryRequests } from './memory.js'
@@ -45,6 +46,7 @@ export const MainForRenderer = defineSide({
     ...integrationsRequests,
     ...runtimeRequests,
     ...githubRequests,
+    ...hooksRequests,
   },
   events: {
     ...sessionEvents,
@@ -72,6 +74,7 @@ export * from './app.js'
 export * from './approval.js'
 export * from './files.js'
 export * from './goal.js'
+export * from './hooks.js'
 export * from './inspect.js'
 export * from './integrations.js'
 export * from './memory.js'

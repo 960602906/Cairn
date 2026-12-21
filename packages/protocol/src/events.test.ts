@@ -242,6 +242,26 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
     skipped: ['docs'],
     summary: 'check 失败',
   },
+  'hook.started': {
+    hookExecutionId: 'he1',
+    hookId: 'protect-migrations',
+    eventName: 'beforeToolCall',
+    scope: 'project',
+    toolCallId: 'c1',
+    toolName: 'edit_file',
+  },
+  'hook.finished': {
+    hookExecutionId: 'he1',
+    hookId: 'protect-migrations',
+    eventName: 'beforeToolCall',
+    scope: 'project',
+    decision: 'block',
+    durationMs: 42,
+    exitCode: 2,
+    reasonSummary: 'migrations locked',
+    toolCallId: 'c1',
+    toolName: 'edit_file',
+  },
 }
 
 function envelope(type: string, payload: unknown, extra: Record<string, unknown> = {}) {
