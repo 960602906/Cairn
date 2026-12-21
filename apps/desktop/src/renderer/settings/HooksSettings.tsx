@@ -1,32 +1,44 @@
 /**
- * 设置页「Hooks」：只读展示 hooks.json，支持按条目启用/停用与打开配置文件。
+ * 生命周期 Hooks 设置：M14 信任 / 试运行（hooks.status）+ 列表启用与配置文件（hooks.list）。
  */
-import { RefreshCw, Webhook } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import type {
+  HookSettingsEntry,
+  HookSettingsGroup,
+  HookSettingsView,
+  HooksStatusResult,
+  HooksTestResult,
+} from '@cairn/protocol'
+import { RefreshCw, ShieldAlert, Webhook } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { HookSettingsEntry, HookSettingsGroup, HookSettingsView } from '@cairn/protocol'
-import { getMainApi } from '../api.js'
+import { getMainApi, type MainApi } from '../api.js'
 import { useSessionStore } from '../store-context.js'
 import { Button, Spinner, Switch, cn } from '../ui/index.js'
 import { SettingsEmpty, SettingsGroup } from './Field.js'
+import { hookEntryDetail, hookEventLabel } from './hooks-settings-model.js'
+import { HooksProjectTrustActions } from './hooks-settings-project-trust.js'
+import { HooksTestResultLine } from './hooks-settings-test-result.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { useSettingsData } from './settings-data-cache.js'
-import { hookEntryDetail, hookEventLabel } from './hooks-settings-model.js'
-
-async function loadHooks(sessionId: string | undefined): Promise<HookSettingsView | undefined> {
-  return getMainApi()?.request('hooks.list', sessionId ? { sessionId } : {})
-}
 
 function HookRow({
   entry,
   group,
   busy,
   onToggle,
+  canTest,
+  testing,
+  testResult,
+  onTest,
 }: {
   readonly entry: HookSettingsEntry
   readonly group: HookSettingsGroup
   readonly busy: boolean
   readonly onToggle: (entry: HookSettingsEntry, enabled: boolean) => void
+  readonly canTest: boolean
+  readonly testing: boolean
+  readonly testResult: HooksTestResult | undefined
+  readonly onTest: (() => void) | undefined
 }) {
   const { t } = useTranslation('settings')
   if (entry.state === 'skipped') {
@@ -58,38 +70,53 @@ function HookRow({
         ? t('hooks.status.disabled')
         : undefined
 
+  const showTest =
+    canTest &&
+    onTest !== undefined &&
+    entry.event !== undefined &&
+    entry.command !== undefined &&
+    entry.command.length > 0
+
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-item border border-hair bg-paper px-4 py-3 sm:flex-row sm:items-center sm:gap-4',
+        'flex flex-col gap-2 rounded-item border border-hair bg-paper px-4 py-3',
         entry.state === 'disabled' || entry.state === 'not_loaded' ? 'opacity-80' : undefined,
       )}
     >
-      <span className="shrink-0 self-start rounded-pill bg-sunk px-2 py-1 text-caption font-medium text-fg2">
-        {hookEventLabel(entry.event, t)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-mono text-ui text-fg">{entry.command}</p>
-        <p className="mt-1 text-note leading-relaxed text-muted">{hookEntryDetail(entry, t)}</p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+        <span className="shrink-0 self-start rounded-pill bg-sunk px-2 py-1 text-caption font-medium text-fg2">
+          {hookEventLabel(entry.event, t)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-ui text-fg">{entry.command}</p>
+          <p className="mt-1 text-note leading-relaxed text-muted">{hookEntryDetail(entry, t)}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+          {showTest && (
+            <Button size="sm" variant="ghost" disabled={testing} onClick={onTest}>
+              {testing ? t('hooks.test.running') : t('hooks.test.run')}
+            </Button>
+          )}
+          {statusLabel && (
+            <span
+              className={cn(
+                'text-caption',
+                entry.state === 'not_loaded' ? 'text-warn' : 'text-muted',
+              )}
+            >
+              {statusLabel}
+            </span>
+          )}
+          <Switch
+            checked={entry.enabled !== false && entry.state === 'active'}
+            disabled={switchDisabled}
+            aria-label={t('hooks.toggle', { command: entry.command ?? entry.hookId })}
+            onCheckedChange={(checked) => onToggle(entry, checked)}
+          />
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
-        {statusLabel && (
-          <span
-            className={cn(
-              'text-caption',
-              entry.state === 'not_loaded' ? 'text-warn' : 'text-muted',
-            )}
-          >
-            {statusLabel}
-          </span>
-        )}
-        <Switch
-          checked={entry.enabled !== false && entry.state === 'active'}
-          disabled={switchDisabled}
-          aria-label={t('hooks.toggle', { command: entry.command ?? entry.hookId })}
-          onCheckedChange={(checked) => onToggle(entry, checked)}
-        />
-      </div>
+      {testResult && <HooksTestResultLine result={testResult} />}
     </div>
   )
 }
@@ -97,15 +124,33 @@ function HookRow({
 function HookGroupSection({
   group,
   projectTitle,
-  busy,
+  projectStatus,
+  statusSafeMode,
+  projectId,
+  busyTrust,
+  busyList,
+  testResults,
+  testingKey,
   onOpenFile,
   onToggle,
+  onTrust,
+  onRevoke,
+  onTest,
 }: {
   readonly group: HookSettingsGroup
   readonly projectTitle?: string
-  readonly busy: boolean
+  readonly projectStatus: HooksStatusResult['project'] | undefined
+  readonly statusSafeMode: boolean | undefined
+  readonly projectId: string | undefined
+  readonly busyTrust: boolean
+  readonly busyList: boolean
+  readonly testResults: Readonly<Record<string, HooksTestResult>>
+  readonly testingKey: string | undefined
   readonly onOpenFile: (source: HookSettingsGroup['source']) => void
   readonly onToggle: (entry: HookSettingsEntry, enabled: boolean) => void
+  readonly onTrust: (sha256: string) => void
+  readonly onRevoke: () => void
+  readonly onTest: (key: string, entry: HookSettingsEntry) => void
 }) {
   const { t } = useTranslation('settings')
   const title =
@@ -115,13 +160,29 @@ function HookGroupSection({
   const untrusted = group.blockedReason === 'untrusted'
   const safeMode = group.blockedReason === 'safe_mode'
 
+  const canTestEntry = (_entry: HookSettingsEntry) => {
+    if (statusSafeMode === true || projectId === undefined) return false
+    if (group.source === 'global') return true
+    return projectStatus?.trustStatus === 'trusted' && group.loaded
+  }
+
   return (
     <SettingsGroup
       title={title}
       action={
-        <Button type="button" size="sm" variant="ghost" onClick={() => onOpenFile(group.source)}>
-          {t('hooks.openFile')}
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {group.source === 'project' && (
+            <HooksProjectTrustActions
+              status={projectStatus}
+              busy={busyTrust}
+              onTrust={onTrust}
+              onRevoke={onRevoke}
+            />
+          )}
+          <Button type="button" size="sm" variant="ghost" onClick={() => onOpenFile(group.source)}>
+            {t('hooks.openFile')}
+          </Button>
+        </div>
       }
     >
       <p className="-mt-2 font-mono text-caption text-muted">{group.displayPath}</p>
@@ -135,50 +196,122 @@ function HookGroupSection({
           {t('hooks.warning.safeMode')}
         </p>
       )}
-      {group.entries.length === 0 ? (
+      {group.source === 'project' && projectId === undefined && (
+        <p className="text-note text-muted">{t('hooks.project.noProject')}</p>
+      )}
+      {group.source === 'project' &&
+        projectId !== undefined &&
+        projectStatus?.trustStatus === 'none' &&
+        group.entries.length === 0 && (
+          <p className="text-note text-muted">{t('hooks.project.none')}</p>
+        )}
+      {group.entries.length === 0 && group.source === 'global' ? (
         <SettingsEmpty
           icon={<Webhook />}
           title={t('hooks.empty.title')}
           description={t('hooks.empty.hint')}
         />
-      ) : (
+      ) : group.entries.length === 0 ||
+        (group.source === 'project' && projectId === undefined) ? null : (
         <div className="flex flex-col gap-2">
-          {group.entries.map((entry) => (
-            <HookRow
-              key={entry.hookId}
-              entry={entry}
-              group={group}
-              busy={busy}
-              onToggle={onToggle}
-            />
-          ))}
+          {group.entries.map((entry) => {
+            const testKey = `${group.source}:${entry.hookId}`
+            const entryCanTest = canTestEntry(entry)
+            return (
+              <HookRow
+                key={entry.hookId}
+                entry={entry}
+                group={group}
+                busy={busyList}
+                onToggle={onToggle}
+                canTest={entryCanTest}
+                testing={testingKey === testKey}
+                testResult={testResults[testKey]}
+                onTest={
+                  entryCanTest
+                    ? () => {
+                        onTest(testKey, entry)
+                      }
+                    : undefined
+                }
+              />
+            )
+          })}
         </div>
       )}
     </SettingsGroup>
   )
 }
 
-export function HooksSettings() {
+export function HooksSettings({
+  api,
+}: {
+  readonly api?: Pick<MainApi, 'request'> | undefined
+} = {}) {
   const { t } = useTranslation('settings')
+  const client = api ?? getMainApi()
   const sessionId = useSessionStore((s) => s.activeSessionId)
-  const fetchView = useCallback(() => loadHooks(sessionId), [sessionId])
-  const { value: view, failed, reload } = useSettingsData('settings:hooks', fetchView)
-  const [busy, setBusy] = useState(false)
+  const activeSession = useSessionStore((s) =>
+    s.activeSessionId === undefined
+      ? undefined
+      : s.sessions.find((item) => item.sessionId === s.activeSessionId),
+  )
+  const activeProject = useSessionStore((s) =>
+    activeSession === undefined
+      ? s.projects[0]
+      : (s.projects.find((item) => item.path === activeSession.projectPath) ?? s.projects[0]),
+  )
+  const projectId = activeProject?.projectId
 
-  const onRefresh = () => void reload()
+  const [status, setStatus] = useState<HooksStatusResult>()
+  const [statusFailed, setStatusFailed] = useState(false)
+  const [busyTrust, setBusyTrust] = useState(false)
+  const [busyList, setBusyList] = useState(false)
+  const [testingKey, setTestingKey] = useState<string>()
+  const [testResults, setTestResults] = useState<Readonly<Record<string, HooksTestResult>>>({})
+
+  const loadStatus = useCallback(async () => {
+    if (!client) return
+    setStatusFailed(false)
+    try {
+      const next = await client.request('hooks.status', {
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      })
+      setStatus(next)
+    } catch {
+      setStatusFailed(true)
+    }
+  }, [client, projectId, sessionId])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus])
+
+  const fetchList = useCallback(async (): Promise<HookSettingsView | undefined> => {
+    if (!client) return undefined
+    return client.request('hooks.list', sessionId ? { sessionId } : {})
+  }, [client, sessionId])
+
+  const { value: view, failed: listFailed, reload } = useSettingsData('settings:hooks', fetchList)
+
+  const refreshAll = () => {
+    void reload()
+    void loadStatus()
+  }
 
   const onOpenFile = (source: HookSettingsGroup['source']) => {
-    void getMainApi()?.request('hooks.revealFile', {
+    void client?.request('hooks.revealFile', {
       ...(sessionId ? { sessionId } : {}),
       source,
     })
   }
 
   const onToggle = async (entry: HookSettingsEntry, enabled: boolean) => {
-    if (!entry.fingerprint) return
-    setBusy(true)
+    if (!entry.fingerprint || !client) return
+    setBusyList(true)
     try {
-      await getMainApi()?.request('hooks.setEnabled', {
+      await client.request('hooks.setEnabled', {
         ...(sessionId ? { sessionId } : {}),
         hookId: entry.hookId,
         fingerprint: entry.fingerprint,
@@ -186,11 +319,50 @@ export function HooksSettings() {
       })
       await reload()
     } finally {
-      setBusy(false)
+      setBusyList(false)
     }
   }
 
-  const data: HookSettingsView | undefined = view
+  const onTrust = async (sha256: string) => {
+    if (!client || projectId === undefined) return
+    setBusyTrust(true)
+    try {
+      await client.request('hooks.trust', { projectId, sha256 })
+      await loadStatus()
+      await reload()
+    } finally {
+      setBusyTrust(false)
+    }
+  }
+
+  const onRevoke = async () => {
+    if (!client || projectId === undefined) return
+    setBusyTrust(true)
+    try {
+      await client.request('hooks.revoke', { projectId })
+      await loadStatus()
+      await reload()
+    } finally {
+      setBusyTrust(false)
+    }
+  }
+
+  const onTest = async (key: string, entry: HookSettingsEntry) => {
+    if (!client || projectId === undefined || entry.event === undefined || !entry.command) return
+    setTestingKey(key)
+    try {
+      const result = await client.request('hooks.test', {
+        projectId,
+        ...(sessionId === undefined ? {} : { sessionId }),
+        event: entry.event,
+        command: entry.command,
+        ...(entry.timeoutMs === undefined ? {} : { timeoutMs: entry.timeoutMs }),
+      })
+      setTestResults((prev) => ({ ...prev, [key]: result }))
+    } finally {
+      setTestingKey(undefined)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -205,29 +377,55 @@ export function HooksSettings() {
           size="sm"
           variant="secondary"
           className="shrink-0"
-          onClick={onRefresh}
+          onClick={refreshAll}
         >
-          <RefreshCw className={cn(busy && 'animate-spin')} />
+          <RefreshCw className={cn(busyList && 'animate-spin')} />
           {t('hooks.refresh')}
         </Button>
       </div>
 
-      {failed && <p className="text-ui text-danger">{t('hooks.loadFailed')}</p>}
+      {status?.safeMode && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-item border border-warn/30 bg-warn-soft px-3 py-2 text-note text-fg"
+        >
+          <ShieldAlert className="size-4 shrink-0 text-warn" />
+          <span>{t('hooks.safeModeNotice')}</span>
+        </div>
+      )}
 
-      {!failed && data === undefined && (
+      {statusFailed && <p className="text-ui text-danger">{t('hooks.statusLoadFailed')}</p>}
+      {listFailed && <p className="text-ui text-danger">{t('hooks.loadFailed')}</p>}
+
+      {!listFailed && view === undefined && (
         <div className="flex justify-center py-12">
           <Spinner />
         </div>
       )}
 
-      {data?.groups.map((group) => (
+      {view?.groups.map((group) => (
         <HookGroupSection
           key={group.source}
           group={group}
-          {...(data.projectName ? { projectTitle: data.projectName } : {})}
-          busy={busy}
+          {...(view.projectName ? { projectTitle: view.projectName } : {})}
+          projectStatus={status?.project}
+          statusSafeMode={status?.safeMode}
+          projectId={projectId}
+          busyTrust={busyTrust}
+          busyList={busyList}
+          testResults={testResults}
+          testingKey={testingKey}
           onOpenFile={onOpenFile}
           onToggle={onToggle}
+          onTrust={(sha) => {
+            void onTrust(sha)
+          }}
+          onRevoke={() => {
+            void onRevoke()
+          }}
+          onTest={(key, entry) => {
+            void onTest(key, entry)
+          }}
         />
       ))}
 
