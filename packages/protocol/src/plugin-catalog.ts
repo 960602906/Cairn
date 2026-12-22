@@ -39,6 +39,13 @@ export function resolvePluginCatalogUrl(configured: string | undefined): string 
   return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_PLUGIN_CATALOG_URL
 }
 
+/** 官方目录 + 可选自定义目录（去重 URL，自定义追加在官方之后）。 */
+export function listPluginCatalogSourceUrls(configured: string | undefined): readonly string[] {
+  const trimmed = configured?.trim()
+  if (!trimmed || trimmed === DEFAULT_PLUGIN_CATALOG_URL) return [DEFAULT_PLUGIN_CATALOG_URL]
+  return [DEFAULT_PLUGIN_CATALOG_URL, trimmed]
+}
+
 /** Git 安装源的规范化 JSON（持久化在 `sourceRef` 中）。 */
 export const PluginGitSourceRefSchema = z.object({
   repoUrl: z.string().min(1).max(1_000),

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { createSlashCommandService } from './slash-command-service.js'
 import { parseSlashCommandMarkdown, type ParsedSlashCommand } from './slash-command-template.js'
@@ -236,5 +238,53 @@ describe('createSlashCommandService', () => {
     ).toBeUndefined()
     const dups = unknown.commands.filter((command) => command.name === 'dup')
     expect(dups.map((command) => command.shadowed).sort()).toEqual([false, true])
+  })
+
+  it('includes namespaced plugin commands at the lowest priority (M16-01)', () => {
+    const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-slash-plugin-'))
+    const commandsDir = path.join(pluginRoot, 'commands')
+    fs.mkdirSync(commandsDir)
+    fs.writeFileSync(
+      path.join(commandsDir, 'review.md'),
+      '---\ndescription: Plugin review\n---\nReview `$ARGUMENTS`.\n',
+    )
+    const service = createSlashCommandService({
+      storage: {
+        projects: { get: () => undefined, getByPath: () => undefined },
+        sessions: { get: () => undefined },
+      } as never,
+      globalDir: '/global',
+      scan: () => [parsed('builtin-cmd', 'body')],
+      cacheTtlMs: 0,
+      pluginBundles: {
+        activeBundles: () => [
+          {
+            pluginId: 'acme.kit',
+            installPath: pluginRoot,
+            executableAllowed: false,
+            capabilities: {
+              skills: [],
+              rules: [],
+              commands: ['review'],
+              agents: [],
+              hookCommands: [],
+              mcpServers: [],
+              hasExecutable: false,
+            },
+            manifest: {
+              schemaVersion: 1,
+              id: 'acme.kit',
+              version: '1',
+              name: 'Kit',
+              description: 'Kit',
+              contributes: { commands: './commands' },
+            },
+          },
+        ],
+      },
+    })
+    const plugin = service.list({}).commands.find((command) => command.source === 'plugin')
+    expect(plugin).toMatchObject({ name: 'kit:review', source: 'plugin' })
+    fs.rmSync(pluginRoot, { recursive: true, force: true })
   })
 })

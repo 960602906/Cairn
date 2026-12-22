@@ -386,6 +386,19 @@ describe('host.command.start（M4-14）', () => {
   })
 })
 
+describe('host.scopedRules（M16-01）', () => {
+  it('returns scoped rule text for the active session when configured', async () => {
+    const host = fakeHost()
+    const { supervisor } = setup(host, {
+      loadScopedRules: (sessionId) => (sessionId === 's1' ? 'plugin rules block' : undefined),
+    })
+    await supervisor.startHost(init)
+    await expect(host.endpoint!.request('host.scopedRules', {})).resolves.toEqual({
+      text: 'plugin rules block',
+    })
+  })
+})
+
 describe('MCP 工具（M3-09）', () => {
   const tool = {
     name: 'mcp_fixture_echo',

@@ -1,7 +1,27 @@
 /**
  * 拉取并校验插件仓库目录 JSON（ADR-0072，M16-01）。
  */
-import { PluginCatalogSchema, RpcError } from '@cairn/protocol'
+import {
+  PluginCatalogSchema,
+  RpcError,
+  type PluginCatalog,
+  type PluginCatalogEntry,
+} from '@cairn/protocol'
+
+/** 合并多目录：按插件 `id` 去重，后出现的条目覆盖先前的。 */
+export function mergePluginCatalogs(catalogs: readonly PluginCatalog[]): PluginCatalog {
+  const byId = new Map<string, PluginCatalogEntry>()
+  let updatedAt: string | undefined
+  for (const catalog of catalogs) {
+    if (catalog.updatedAt) updatedAt = catalog.updatedAt
+    for (const entry of catalog.plugins) byId.set(entry.id, entry)
+  }
+  return {
+    schemaVersion: 1,
+    ...(updatedAt ? { updatedAt } : {}),
+    plugins: [...byId.values()],
+  }
+}
 
 export async function fetchPluginCatalog(
   catalogUrl: string,

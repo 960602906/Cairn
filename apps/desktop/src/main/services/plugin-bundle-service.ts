@@ -33,14 +33,17 @@ import {
   type PluginManifest,
   type PluginSourceType,
   type PluginTrustState,
+  listPluginCatalogSourceUrls,
   resolvePluginCatalogUrl,
 } from '@cairn/protocol'
 import type { PluginBundleRecord, Storage } from '@cairn/storage'
-import { fetchPluginCatalog } from './plugin-catalog-fetch.js'
+import { fetchPluginCatalog, mergePluginCatalogs } from './plugin-catalog-fetch.js'
 import {
   materializePluginGitCheckout,
   parsePluginGitSourceRef,
   pluginGitSourceRefOf,
+  migratePluginCacheDir,
+  pluginCacheDirName,
   removePluginCacheDir,
 } from './plugin-git-install.js'
 
@@ -82,6 +85,7 @@ export interface PluginBundleService {
   getCatalogUrl(): {
     readonly catalogUrl: string
     readonly configuredCatalogUrl?: string | undefined
+    readonly catalogSourceUrls: readonly string[]
   }
   setCatalogUrl(params: { readonly catalogUrl: string | null }): {
     readonly ok: true
@@ -312,6 +316,7 @@ export function createPluginBundleService(
   }): Promise<{ readonly plugin: PluginBundleSummary }> => {
     let installPath: string
     let normalizedRef = sourceRef
+    let checkoutPluginId: string | undefined
     if (sourceType === 'local') {
       installPath = resolve(sourceRef)
     } else if (sourceType === 'git') {
@@ -323,7 +328,7 @@ export function createPluginBundleService(
       const existingByRef = options.storage.pluginBundles
         .list()
         .find((record) => record.sourceType === 'git' && record.sourceRef === normalizedRef)
-      const checkoutPluginId =
+      checkoutPluginId =
         cachePluginId ??
         existingByRef?.pluginId ??
         createHash('sha256').update(normalizedRef).digest('hex').slice(0, 16)
@@ -337,14 +342,24 @@ export function createPluginBundleService(
     } else {
       throw new RpcError('plugins.unsupported_source', { sourceType })
     }
-    const scanned = scanPluginDirectory(installPath)
+    let scanned = scanPluginDirectory(installPath)
+    if (sourceType === 'git' && options.cacheRoot && checkoutPluginId !== undefined) {
+      const manifestId = scanned.manifest.id
+      if (pluginCacheDirName(checkoutPluginId) !== pluginCacheDirName(manifestId)) {
+        migratePluginCacheDir(options.cacheRoot, checkoutPluginId, manifestId)
+        const oldBase = join(options.cacheRoot, pluginCacheDirName(checkoutPluginId))
+        const newBase = join(options.cacheRoot, pluginCacheDirName(manifestId))
+        installPath = installPath.replace(oldBase, newBase)
+        scanned = scanPluginDirectory(installPath)
+      }
+    }
     if (
       cachePluginId !== undefined &&
       cachePluginId !== scanned.manifest.id &&
       sourceType === 'git' &&
       options.cacheRoot
     ) {
-      removePluginCacheDir(options.cacheRoot, cachePluginId, installPath)
+      removePluginCacheDir(options.cacheRoot, installPath)
       throw new RpcError('plugins.invalid_manifest', {
         reason: 'catalog_id_mismatch',
         expected: cachePluginId,
@@ -433,7 +448,7 @@ export function createPluginBundleService(
     remove({ pluginId }) {
       const record = options.storage.pluginBundles.get(pluginId)
       if (record && options.cacheRoot) {
-        removePluginCacheDir(options.cacheRoot, record.pluginId, record.installPath)
+        removePluginCacheDir(options.cacheRoot, record.installPath)
       }
       options.storage.pluginBundles.remove(pluginId)
       return { ok: true }
@@ -441,8 +456,10 @@ export function createPluginBundleService(
 
     getCatalogUrl() {
       const configured = options.getCatalogUrl?.()
+      const catalogSourceUrls = listPluginCatalogSourceUrls(configured)
       return {
         catalogUrl: resolvePluginCatalogUrl(configured),
+        catalogSourceUrls,
         ...(configured?.trim() ? { configuredCatalogUrl: configured.trim() } : {}),
       }
     },
@@ -453,14 +470,19 @@ export function createPluginBundleService(
       return {
         ok: true,
         catalogUrl: resolvePluginCatalogUrl(next),
+        catalogSourceUrls: listPluginCatalogSourceUrls(next),
         ...(next ? { configuredCatalogUrl: next } : {}),
       }
     },
 
     async fetchCatalog(params) {
-      const url = resolvePluginCatalogUrl(params.catalogUrl?.trim() || options.getCatalogUrl?.())
-      const catalog = await fetchPluginCatalog(url, options.fetchImpl)
-      return { catalog }
+      const urls = params.catalogUrl?.trim()
+        ? [params.catalogUrl.trim()]
+        : [...listPluginCatalogSourceUrls(options.getCatalogUrl?.())]
+      const catalogs = await Promise.all(
+        urls.map((url) => fetchPluginCatalog(url, options.fetchImpl)),
+      )
+      return { catalog: mergePluginCatalogs(catalogs) }
     },
 
     async installCatalogEntry({ entry }) {

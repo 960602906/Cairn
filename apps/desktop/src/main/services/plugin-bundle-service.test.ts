@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -351,6 +351,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       })) as unknown as typeof fetch,
     })
     expect(service.getCatalogUrl().catalogUrl).toBe(DEFAULT_PLUGIN_CATALOG_URL)
+    expect(service.getCatalogUrl().catalogSourceUrls).toEqual([DEFAULT_PLUGIN_CATALOG_URL])
     expect(service.getCatalogUrl().configuredCatalogUrl).toBeUndefined()
     configured = 'https://example.com/custom.json'
     expect(service.getCatalogUrl().catalogUrl).toBe('https://example.com/custom.json')
@@ -358,5 +359,55 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     expect(catalog.schemaVersion).toBe(1)
     service.setCatalogUrl({ catalogUrl: null })
     expect(service.getCatalogUrl().catalogUrl).toBe(DEFAULT_PLUGIN_CATALOG_URL)
+    service.setCatalogUrl({ catalogUrl: '   ' })
+    expect(service.getCatalogUrl().configuredCatalogUrl).toBeUndefined()
+    const merged = await service.fetchCatalog({
+      catalogUrl: 'https://example.com/only.json',
+    })
+    expect(merged.catalog.plugins).toEqual([])
+  })
+
+  it('installs catalog entries via git cache and removes cache dir on uninstall', async () => {
+    const cacheRoot = makeDir('cairn-plugin-cache-')
+    const template = makeDir('cairn-plugin-template-')
+    writeFileSync(
+      join(template, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.catalog',
+        version: '1.0.0',
+        name: 'Catalog Kit',
+        description: 'From catalog',
+      }),
+    )
+    const git = {
+      binary: 'git',
+      run: vi.fn(async (args: readonly string[], opts?: { cwd?: string }) => {
+        const cwd = opts?.cwd
+        if (args[0] === 'clone' && cwd) {
+          cpSync(template, cwd, { recursive: true })
+        }
+        return { code: 0, stderr: '', stdout: Buffer.from('') }
+      }),
+    }
+    const storage = createMemoryStorage()
+    const service = createPluginBundleService({ storage, cacheRoot, git })
+    const entry = {
+      id: 'acme.catalog',
+      name: 'Catalog Kit',
+      description: 'From catalog',
+      version: '1.0.0',
+      repoUrl: 'https://github.com/acme/catalog.git',
+      ref: 'main',
+    }
+    const { plugin } = await service.installCatalogEntry({ entry })
+    expect(plugin.id).toBe('acme.catalog')
+    const installPath = storage.pluginBundles.get('acme.catalog')?.installPath
+    expect(installPath).toBeTruthy()
+    service.remove({ pluginId: 'acme.catalog' })
+    expect(storage.pluginBundles.get('acme.catalog')).toBeUndefined()
+    if (installPath) {
+      expect(() => scanPluginDirectory(installPath)).toThrow()
+    }
   })
 })

@@ -43,6 +43,12 @@ export function filterTelegramPrivateUpdates(updates: readonly TelegramUpdate[])
   return updates.filter(isTelegramPrivateChatUpdate)
 }
 
+/** 从整批 updates（含已拒绝的群聊）计算 Telegram `offset`，避免卡在旧 `update_id`。 */
+export function telegramPollingOffset(updates: readonly TelegramUpdate[]): number | undefined {
+  if (updates.length === 0) return undefined
+  return Math.max(...updates.map((u) => u.update_id)) + 1
+}
+
 export function createChannelRuntime(options: {
   readonly storage: Pick<Storage, 'notificationChannels'>
   readonly credentials: CredentialProvider
@@ -237,7 +243,13 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
     const pending = options.approvals
       .list()
       .find((entry) => entry.request.approvalId === event.payload.approvalId)
-    const toolName = pending?.request.tool.name
+    const toolCallId = event.payload.toolCallId
+    const pendingTool = batch.find(
+      (item) => item.type === EventTypes.TOOL_REQUESTED && item.payload.toolCallId === toolCallId,
+    )
+    const toolName =
+      pending?.request.tool.name ??
+      (pendingTool?.type === EventTypes.TOOL_REQUESTED ? pendingTool.payload.name : undefined)
     const targetSummary = pending ? toolTargetSummary(pending.request.targets) : undefined
     const summary =
       pending?.request.preview?.summary ??
@@ -358,20 +370,26 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
               readonly ok?: boolean
               readonly result?: TelegramUpdate[]
             }
-            if (!body.ok || !body.result) return
-            const updates = filterTelegramPrivateUpdates(body.result)
-            const next = await processTelegramUpdates({
+            if (!body.ok || !body.result) {
+              await sleep(2_000)
+              return
+            }
+            const allUpdates = body.result
+            const pollOffset = telegramPollingOffset(allUpdates)
+            if (pollOffset !== undefined) telegramOffsets.set(channel.channelId, pollOffset)
+            const updates = filterTelegramPrivateUpdates(allUpdates)
+            await processTelegramUpdates({
               channelId: channel.channelId,
               updates,
               broker: options.remoteBroker,
             })
-            if (next !== undefined) telegramOffsets.set(channel.channelId, next)
           } catch (error) {
             options.reportError(error)
             await sleep(3_000)
           }
         }),
       )
+      if (!stopped && generation === pollGeneration) await sleep(200)
     }
   }
 

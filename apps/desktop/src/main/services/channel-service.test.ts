@@ -111,6 +111,7 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
 
       const tested = await service.test(channel.channelId)
       expect(tested.delivery.ok).toBe(true)
+      expect(tested.delivery.eventType).toBe('channels.test')
       expect(service.list().recentDeliveries.length).toBeGreaterThanOrEqual(2)
 
       service.remove(channel.channelId)

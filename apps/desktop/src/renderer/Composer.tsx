@@ -451,7 +451,11 @@ export function Composer({
         restore()
       }
     }
-    if (command.source === 'project' || command.source === 'global') {
+    if (
+      command.source === 'project' ||
+      command.source === 'global' ||
+      command.source === 'plugin'
+    ) {
       const references = referencesOf(args)
       const prepared = slashSend(command, args, active, planMode, references, pendingAttachments)
       if (prepared.notice !== undefined) showNotice(prepared.notice, 'muted', command.name)

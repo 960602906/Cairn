@@ -78,7 +78,7 @@ export interface ChannelsSettingsProps {
 }
 
 export function ChannelsSettings({ api }: ChannelsSettingsProps) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const typeGroupId = useId()
   const [safeMode, setSafeMode] = useState(false)
   const [remote, setRemote] = useState<RemoteControlStatus>({ paused: false, activeTokens: 0 })
@@ -349,22 +349,29 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
         {channels.length === 0 ? (
           <p className="mt-3 text-note text-muted">{t('channels.empty')}</p>
         ) : (
-          <ul className="mt-3 flex flex-col gap-2">
+          <ul className="mt-3 divide-y divide-hair">
             {channels.map((ch) => (
               <li
                 key={ch.channelId}
                 data-testid={`channel-row-${ch.channelId}`}
-                className="flex flex-col gap-2 rounded-item border border-line bg-paper px-3 py-2.5"
+                className="flex flex-col gap-2 py-3 first:pt-0"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-pill bg-sunk px-2 py-0.5 text-caption text-muted">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sunk px-2 py-0.5 text-caption text-fg2">
                         {channelIcon(ch.type)}
                         {t(`channels.type.${ch.type}`)}
                       </span>
                       <span className="font-medium text-fg">{ch.name}</span>
-                      <span className="rounded-pill border border-line px-2 py-0.5 text-caption text-muted">
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-caption',
+                          channelMode(ch) === 'bidirectional'
+                            ? 'bg-accent-soft text-accent'
+                            : 'bg-sunk text-fg2',
+                        )}
+                      >
                         {channelMode(ch) === 'bidirectional'
                           ? t('channels.mode.bidirectional')
                           : t('channels.mode.notify')}
@@ -378,7 +385,7 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                       {ch.events.map((ev) => (
                         <span
                           key={ev}
-                          className="rounded-pill bg-sunk/80 px-2 py-0.5 font-mono text-caption text-muted"
+                          className="rounded-full bg-sunk/80 px-2 py-0.5 font-mono text-caption text-fg2"
                         >
                           {t(`channels.events.${ev}`)}
                         </span>
@@ -395,6 +402,8 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                       type="button"
                       size="sm"
                       variant="ghost"
+                      disabled={!ch.enabled}
+                      title={!ch.enabled ? t('channels.action.testDisabled') : undefined}
                       onClick={() => void handleTest(ch.channelId)}
                     >
                       <Send className="size-3.5" />
@@ -436,7 +445,7 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
             <div
               role="tablist"
               aria-labelledby={typeGroupId}
-              className="flex flex-wrap gap-1 rounded-item border border-line bg-sunk/40 p-1"
+              className="inline-flex flex-wrap gap-0.5 rounded-item bg-sunk p-0.5"
             >
               <span id={typeGroupId} className="sr-only">
                 {t('channels.form.typeLabel')}
@@ -450,7 +459,7 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                   className={cn(
                     'rounded-item px-3 py-1.5 text-caption transition-colors',
                     form.channelType === type
-                      ? 'bg-paper font-medium text-fg shadow-hair'
+                      ? 'bg-paper font-medium text-fg shadow-1'
                       : 'text-muted hover:text-fg',
                   )}
                   onClick={() => setChannelType(type)}
@@ -536,17 +545,17 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
               <legend className="text-note font-medium text-fg2">
                 {t('channels.form.events')}
               </legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {ALL_EVENTS.map((eventType) => (
                   <button
                     key={eventType}
                     type="button"
                     onClick={() => toggleEvent(eventType)}
                     className={cn(
-                      'rounded-pill border px-2.5 py-1 text-caption transition-colors',
+                      'rounded-full px-2.5 py-1 text-caption transition-colors',
                       form.selectedEvents.includes(eventType)
-                        ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-line bg-paper text-muted hover:bg-hover',
+                        ? 'bg-accent-soft text-accent'
+                        : 'bg-sunk text-muted hover:text-fg',
                     )}
                   >
                     {t(`channels.events.${eventType}`)}
@@ -574,7 +583,7 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[32rem] border-collapse text-caption">
               <thead>
-                <tr className="border-b border-line text-left text-muted">
+                <tr className="border-b border-hair text-left text-muted">
                   <th className="py-1.5 pr-3 font-medium">{t('channels.deliveries.colTime')}</th>
                   <th className="py-1.5 pr-3 font-medium">{t('channels.deliveries.colChannel')}</th>
                   <th className="py-1.5 pr-3 font-medium">{t('channels.deliveries.colEvent')}</th>
@@ -584,9 +593,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
               </thead>
               <tbody>
                 {deliveries.slice(0, 20).map((d) => (
-                  <tr key={d.deliveryId} className="border-b border-line/60 text-fg2">
+                  <tr key={d.deliveryId} className="border-b border-hair/60 text-fg2">
                     <td className="py-1.5 pr-3 font-mono tabular text-muted">
-                      {new Date(d.deliveredAt).toISOString()}
+                      {new Date(d.deliveredAt).toLocaleString(i18n.language)}
                     </td>
                     <td className="py-1.5 pr-3">
                       {channelNameById.get(d.channelId) ?? d.channelId}

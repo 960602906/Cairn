@@ -6,26 +6,19 @@ import {
   ChevronRight,
   Package,
   RefreshCw,
-  Settings2,
   Shield,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  DEFAULT_PLUGIN_CATALOG_URL,
-  type PluginBundleSummary,
-  type PluginCatalogEntry,
-} from '@cairn/protocol'
+import type { PluginBundleSummary, PluginCatalogEntry } from '@cairn/protocol'
 import { getMainApi, type MainApi } from '../api.js'
 import { useSessionStore } from '../store-context.js'
 import { Button, Switch, cn } from '../ui/index.js'
-import { inputClass, SettingsCard } from './Field.js'
+import { SettingsCard } from './Field.js'
 import { ListFilter } from './ListFilter.js'
 import { SettingsHeader } from './SettingsPage.js'
-
-const OFFICIAL_REPO_SLUG = '960602906/cairn-plugins'
 
 export interface PluginsSettingsProps {
   readonly api?: MainApi
@@ -60,7 +53,7 @@ function entryHasExecutable(entry: PluginCatalogEntry): boolean {
 function CapabilityPill({ label, count }: { readonly label: string; readonly count: number }) {
   if (count <= 0) return null
   return (
-    <span className="rounded-pill bg-sunk px-2 py-0.5 text-caption text-muted">
+    <span className="rounded-full bg-sunk px-2 py-0.5 text-caption text-fg2">
       {label} {count}
     </span>
   )
@@ -82,17 +75,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
 
   const [safeMode, setSafeMode] = useState(false)
   const [plugins, setPlugins] = useState<PluginBundleSummary[]>([])
-  const [effectiveCatalogUrl, setEffectiveCatalogUrl] = useState(DEFAULT_PLUGIN_CATALOG_URL)
-  const [customCatalogDraft, setCustomCatalogDraft] = useState('')
-  const [catalogSyncedAt, setCatalogSyncedAt] = useState<string | null>(null)
   const [catalogEntries, setCatalogEntries] = useState<PluginCatalogEntry[]>([])
   const [catalogQuery, setCatalogQuery] = useState('')
   const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>('all')
-  const [manageSourcesOpen, setManageSourcesOpen] = useState(false)
-  const [gitFormOpen, setGitFormOpen] = useState(false)
-  const [gitRepo, setGitRepo] = useState('')
-  const [gitRef, setGitRef] = useState('')
-  const [gitSubpath, setGitSubpath] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -103,14 +88,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
     const main = client()
     if (!main) return
     try {
-      const [list, catalogMeta] = await Promise.all([
-        main.request('plugins.list', projectId === undefined ? {} : { projectId }),
-        main.request('plugins.getCatalogUrl', {}),
-      ])
+      const list = await main.request('plugins.list', projectId === undefined ? {} : { projectId })
       setSafeMode(list.safeMode)
       setPlugins(list.plugins)
-      setEffectiveCatalogUrl(catalogMeta.catalogUrl)
-      setCustomCatalogDraft(catalogMeta.configuredCatalogUrl ?? '')
       setError(null)
     } catch {
       setError(t('plugins.error.load'))
@@ -125,7 +105,6 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
     try {
       const res = await main.request('plugins.fetchCatalog', {})
       setCatalogEntries(res.catalog.plugins)
-      setCatalogSyncedAt(res.catalog.updatedAt ?? new Date().toISOString())
     } catch {
       setError(t('plugins.error.catalog'))
     } finally {
@@ -139,7 +118,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
 
   useEffect(() => {
     void refreshCatalog()
-  }, [refreshCatalog, effectiveCatalogUrl])
+  }, [refreshCatalog])
 
   const installedIds = useMemo(() => new Set(plugins.map((p) => p.id)), [plugins])
 
@@ -155,46 +134,6 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
     })
   }, [catalogEntries, catalogFilter, catalogQuery])
 
-  const handleResetOfficial = async () => {
-    const main = client()
-    if (!main) return
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await main.request('plugins.setCatalogUrl', { catalogUrl: null })
-      setCustomCatalogDraft('')
-      setEffectiveCatalogUrl(res.catalogUrl ?? DEFAULT_PLUGIN_CATALOG_URL)
-      setCatalogEntries([])
-      setManageSourcesOpen(false)
-      await refreshCatalog()
-    } catch {
-      setError(t('plugins.error.catalog'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleSaveCatalogUrl = async () => {
-    const main = client()
-    if (!main) return
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await main.request('plugins.setCatalogUrl', {
-        catalogUrl: customCatalogDraft.trim() === '' ? null : customCatalogDraft.trim(),
-      })
-      setEffectiveCatalogUrl(res.catalogUrl ?? DEFAULT_PLUGIN_CATALOG_URL)
-      setCustomCatalogDraft(res.configuredCatalogUrl ?? '')
-      setCatalogEntries([])
-      setManageSourcesOpen(false)
-      await refreshCatalog()
-    } catch {
-      setError(t('plugins.error.catalog'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const handleInstallCatalog = async (entry: PluginCatalogEntry) => {
     const main = client()
     if (!main) return
@@ -205,34 +144,6 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
       await load()
     } catch {
       setError(t('plugins.error.install'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleGitInstall = async (event: FormEvent) => {
-    event.preventDefault()
-    const main = client()
-    if (!main || !gitRepo.trim() || !gitRef.trim()) return
-    setBusy(true)
-    setError(null)
-    try {
-      const source = {
-        repoUrl: gitRepo.trim(),
-        ref: gitRef.trim(),
-        ...(gitSubpath.trim() ? { subpath: gitSubpath.trim() } : {}),
-      }
-      await main.request('plugins.install', {
-        sourceType: 'git',
-        sourceRef: JSON.stringify(source),
-      })
-      setGitRepo('')
-      setGitRef('')
-      setGitSubpath('')
-      setGitFormOpen(false)
-      await load()
-    } catch {
-      setError(t('plugins.error.gitInstall'))
     } finally {
       setBusy(false)
     }
@@ -277,14 +188,6 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
     await load()
   }
 
-  const usingOfficialDefault =
-    effectiveCatalogUrl === DEFAULT_PLUGIN_CATALOG_URL && customCatalogDraft.trim() === ''
-
-  const catalogSyncLabel =
-    catalogSyncedAt === null
-      ? t('plugins.source.syncPending')
-      : t('plugins.source.syncedAt', { time: catalogSyncedAt })
-
   return (
     <section className="flex flex-col gap-6" aria-label={t('section.plugins.title')}>
       <SettingsHeader
@@ -305,132 +208,109 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
         </p>
       )}
 
-      <SettingsCard aria-label={t('plugins.source.cardTitle')}>
+      <SettingsCard aria-label={t('plugins.market.cardTitle')}>
         <div className="flex flex-col gap-3">
-          <ResourceHeader
-            title={t('plugins.source.cardTitle')}
-            hint={t('plugins.source.cardHint')}
-          />
-          <div className="rounded-item border border-line bg-sunk/30 px-3 py-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-ui text-fg">
-              <span className="font-medium">
-                {usingOfficialDefault
-                  ? t('plugins.source.officialLabel')
-                  : t('plugins.source.customLabel')}
-              </span>
-              <span className="text-muted">·</span>
-              <span className="font-mono text-caption text-muted">{OFFICIAL_REPO_SLUG}</span>
-            </div>
-            <p className="mt-1 break-all font-mono text-caption text-muted">
-              {effectiveCatalogUrl}
-            </p>
-            <p className="mt-1 text-caption text-faint">{catalogSyncLabel}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <ResourceHeader
+              title={t('plugins.market.cardTitle')}
+              hint={t('plugins.market.cardHint')}
+            />
             <Button
               type="button"
-              variant="primary"
+              variant="ghost"
               size="sm"
+              className="shrink-0 text-muted"
               disabled={busy}
               onClick={() => void refreshCatalog()}
             >
               <RefreshCw className="size-3.5" />
-              {t('plugins.source.refreshIndex')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => setManageSourcesOpen((v) => !v)}
-            >
-              <Settings2 className="size-3.5" />
-              {t('plugins.source.manageSources')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => setGitFormOpen((v) => !v)}
-            >
-              {t('plugins.source.installFromGit')}
+              {t('plugins.market.refresh')}
             </Button>
           </div>
-          {manageSourcesOpen && (
-            <div className="flex flex-col gap-2 rounded-item border border-line bg-paper p-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-caption text-muted">
-                  {t('plugins.source.customUrlLabel')}
-                </span>
-                <input
-                  type="url"
-                  value={customCatalogDraft}
-                  onChange={(e) => setCustomCatalogDraft(e.target.value)}
-                  placeholder={t('plugins.source.customUrlPlaceholder')}
-                  className={cn(inputClass, 'font-mono text-ui')}
-                />
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleSaveCatalogUrl()}
-                >
-                  {t('plugins.source.saveSource')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleResetOfficial()}
-                >
-                  {t('plugins.source.resetOfficial')}
-                </Button>
-              </div>
-            </div>
-          )}
-          {gitFormOpen && (
-            <form
-              onSubmit={(e) => void handleGitInstall(e)}
-              className="flex flex-col gap-2 rounded-item border border-line bg-paper p-3"
-            >
-              <input
-                type="url"
-                value={gitRepo}
-                onChange={(e) => setGitRepo(e.target.value)}
-                placeholder={t('plugins.git.repoPlaceholder')}
-                aria-label={t('plugins.git.repoLabel')}
-                className={cn(inputClass, 'font-mono text-ui')}
-              />
-              <input
-                type="text"
-                value={gitRef}
-                onChange={(e) => setGitRef(e.target.value)}
-                placeholder={t('plugins.git.refPlaceholder')}
-                aria-label={t('plugins.git.refLabel')}
-                className={cn(inputClass, 'font-mono text-ui')}
-              />
-              <input
-                type="text"
-                value={gitSubpath}
-                onChange={(e) => setGitSubpath(e.target.value)}
-                placeholder={t('plugins.git.subpathHint')}
-                aria-label={t('plugins.git.subpathLabel')}
-                className={cn(inputClass, 'font-mono text-ui')}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={busy || !gitRepo.trim() || !gitRef.trim()}
+          <ListFilter
+            value={catalogQuery}
+            onChange={setCatalogQuery}
+            label={t('plugins.market.search')}
+            placeholder={t('plugins.market.search')}
+          />
+          <div
+            className="inline-flex flex-wrap gap-0.5 rounded-item bg-sunk p-0.5"
+            role="group"
+            aria-label={t('plugins.market.filterLabel')}
+          >
+            {(['all', 'text_only', 'executable'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCatalogFilter(id)}
+                className={cn(
+                  'rounded-item px-2.5 py-1 text-caption transition-colors',
+                  catalogFilter === id
+                    ? 'bg-paper font-medium text-fg shadow-1'
+                    : 'text-muted hover:text-fg',
+                )}
               >
-                {t('plugins.git.install')}
-              </Button>
-            </form>
+                {t(`plugins.market.filter.${id}`)}
+              </button>
+            ))}
+          </div>
+          {filteredCatalog.length === 0 ? (
+            <p className="text-note text-muted">{t('plugins.market.empty')}</p>
+          ) : (
+            <ul className="divide-y divide-hair">
+              {filteredCatalog.map((entry) => {
+                const installed = installedIds.has(entry.id)
+                const executable = entryHasExecutable(entry)
+                return (
+                  <li
+                    key={entry.id}
+                    className="flex items-start justify-between gap-3 py-3 first:pt-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-fg">{entry.name}</span>
+                        <span className="font-mono text-caption text-muted">
+                          {t('plugins.version', { version: entry.version })}
+                        </span>
+                        {executable && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-caption text-warn"
+                            title={t('plugins.market.executableHint')}
+                          >
+                            <Shield className="size-3" />
+                            {t('plugins.market.executable')}
+                          </span>
+                        )}
+                      </div>
+                      {entry.description && (
+                        <p className="mt-0.5 text-note text-muted">{entry.description}</p>
+                      )}
+                      {(entry.tags ?? []).length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {(entry.tags ?? []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-full bg-sunk px-2 py-0.5 text-caption text-fg2"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={installed ? 'ghost' : 'primary'}
+                      disabled={busy || installed}
+                      onClick={() => void handleInstallCatalog(entry)}
+                    >
+                      {installed ? t('plugins.market.installed') : t('plugins.market.install')}
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </div>
       </SettingsCard>
@@ -441,9 +321,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
           hint={t('plugins.installed.cardHint')}
         />
         {plugins.length === 0 ? (
-          <p className="text-note text-muted">{t('plugins.empty')}</p>
+          <p className="mt-3 text-note text-muted">{t('plugins.empty')}</p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="mt-3 divide-y divide-hair">
             {plugins.map((plugin) => {
               const git = parseGitSourceRef(plugin.sourceRef)
               const expanded = expandedId === plugin.id
@@ -452,9 +332,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                 <li
                   key={plugin.id}
                   data-testid={`plugin-row-${plugin.id}`}
-                  className="rounded-item border border-line bg-paper"
+                  className="py-3 first:pt-0"
                 >
-                  <div className="flex flex-col gap-2 p-3">
+                  <div className="flex flex-col gap-2">
                     <div className="flex items-start gap-2">
                       <button
                         type="button"
@@ -564,7 +444,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                       </div>
                     </div>
                     {expanded && (
-                      <div className="ml-6 flex flex-col gap-2 border-t border-line pt-2 text-caption text-muted">
+                      <div className="ml-6 flex flex-col gap-2 rounded-item border border-hair bg-sunk/60 px-3.5 py-2.5 text-caption text-muted">
                         {caps.skills.length > 0 && (
                           <p>{t('plugins.capability.skills', { items: caps.skills.join(', ') })}</p>
                         )}
@@ -618,97 +498,6 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
           </ul>
         )}
       </SettingsCard>
-
-      <SettingsCard aria-label={t('plugins.market.cardTitle')}>
-        <ResourceHeader title={t('plugins.market.cardTitle')} hint={t('plugins.market.cardHint')} />
-        <div className="flex flex-col gap-3">
-          <ListFilter
-            value={catalogQuery}
-            onChange={setCatalogQuery}
-            label={t('plugins.market.search')}
-            placeholder={t('plugins.market.search')}
-          />
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label={t('plugins.market.filterLabel')}
-          >
-            {(['all', 'text_only', 'executable'] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setCatalogFilter(id)}
-                className={cn(
-                  'rounded-pill border px-2.5 py-1 text-caption transition-colors',
-                  catalogFilter === id
-                    ? 'border-accent bg-accent-soft text-accent'
-                    : 'border-line bg-paper text-muted hover:bg-hover',
-                )}
-              >
-                {t(`plugins.market.filter.${id}`)}
-              </button>
-            ))}
-          </div>
-          {filteredCatalog.length === 0 ? (
-            <p className="text-note text-muted">{t('plugins.market.empty')}</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {filteredCatalog.map((entry) => {
-                const installed = installedIds.has(entry.id)
-                const executable = entryHasExecutable(entry)
-                return (
-                  <li
-                    key={entry.id}
-                    className="flex items-start justify-between gap-3 rounded-item border border-line bg-paper px-3 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-fg">{entry.name}</span>
-                        <span className="font-mono text-caption text-muted">
-                          {t('plugins.version', { version: entry.version })}
-                        </span>
-                        {executable && (
-                          <span
-                            className="inline-flex items-center gap-1 text-caption text-warn"
-                            title={t('plugins.market.executableHint')}
-                          >
-                            <Shield className="size-3" />
-                            {t('plugins.market.executable')}
-                          </span>
-                        )}
-                      </div>
-                      {entry.description && (
-                        <p className="mt-0.5 text-note text-muted">{entry.description}</p>
-                      )}
-                      {(entry.tags ?? []).length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {(entry.tags ?? []).map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-pill bg-sunk px-2 py-0.5 text-caption text-muted"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={installed ? 'ghost' : 'primary'}
-                      disabled={busy || installed}
-                      onClick={() => void handleInstallCatalog(entry)}
-                    >
-                      {installed ? t('plugins.market.installed') : t('plugins.market.install')}
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-      </SettingsCard>
     </section>
   )
 }
@@ -735,7 +524,7 @@ function TrustBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-item px-1.5 py-0.5 text-caption',
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption',
         ok ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
       )}
     >

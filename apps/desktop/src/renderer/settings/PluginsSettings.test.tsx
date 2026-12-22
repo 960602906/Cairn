@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
-import type { PluginBundleSummary } from '@cairn/protocol'
+import type { PluginBundleSummary, PluginCatalogEntry } from '@cairn/protocol'
 import type { MainApi } from '../api.js'
 import { createSessionStore } from '../session-store.js'
 import { SessionStoreProvider } from '../store-context.js'
@@ -31,8 +31,18 @@ afterEach(() => {
 
 const HASH = 'a'.repeat(64)
 
+const catalogEntry: PluginCatalogEntry = {
+  id: 'cairn.starter',
+  name: 'Cairn Starter',
+  version: '1.0.0',
+  description: 'Starter kit',
+  repoUrl: 'https://github.com/960602906/cairn-plugins.git',
+  ref: 'main',
+  subpath: 'plugins/cairn-starter',
+}
+
 describe('PluginsSettings (ADR-0072, M16-01)', () => {
-  it('lists, installs, trusts, toggles, and removes plugin bundles', async () => {
+  it('renders marketplace and installed sections only; refreshes catalog and manages bundles', async () => {
     let plugins: PluginBundleSummary[] = [
       {
         id: 'acme.kit',
@@ -63,13 +73,8 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     ]
 
     const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
-      if (method === 'plugins.getCatalogUrl') {
-        return {
-          catalogUrl: 'https://raw.githubusercontent.com/960602906/cairn-plugins/main/index.json',
-        }
-      }
       if (method === 'plugins.fetchCatalog') {
-        return { catalog: { schemaVersion: 1, plugins: [] } }
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry] } }
       }
       if (method === 'plugins.list') return { safeMode: false, plugins }
       if (method === 'plugins.trust') {
@@ -88,15 +93,40 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
         plugins = []
         return { ok: true }
       }
-      if (method === 'plugins.install') return { plugin: plugins[0] }
+      if (method === 'plugins.installCatalogEntry') return { plugin: plugins[0] }
       return {}
     })
 
     renderPlugins({ request } as unknown as MainApi)
 
     await waitFor(() => {
+      expect(screen.getByText('插件市场')).toBeTruthy()
+      expect(screen.getByText('已安装插件')).toBeTruthy()
+      expect(screen.queryByText('插件仓库源')).toBeNull()
+      expect(screen.getByText('Cairn Starter')).toBeTruthy()
       expect(screen.getByTestId('plugin-row-acme.kit')).toBeTruthy()
-      expect(screen.getByText('含可执行能力 · 待审查')).toBeTruthy()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => {
+      expect(
+        request.mock.calls.filter(([m]) => m === 'plugins.fetchCatalog').length,
+      ).toBeGreaterThan(1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
+    await waitFor(() => {
+      expect(screen.getByText(/lint/i)).toBeTruthy()
+    })
+
+    fireEvent.change(screen.getByLabelText('搜索目录'), { target: { value: 'starter' } })
+    fireEvent.click(screen.getByRole('button', { name: '纯文本' }))
+    fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('plugins.installCatalogEntry', {
+        entry: catalogEntry,
+      })
     })
 
     fireEvent.click(screen.getByRole('button', { name: '审查并信任' }))
@@ -118,32 +148,14 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     await waitFor(() => {
       expect(screen.getByText('暂未安装任何插件包。')).toBeTruthy()
     })
-
-    fireEvent.click(screen.getByRole('button', { name: '从 Git 仓库安装' }))
-    fireEvent.change(screen.getByLabelText('仓库 URL'), {
-      target: { value: 'https://github.com/acme/kit.git' },
-    })
-    fireEvent.change(screen.getByLabelText('标签或 commit SHA'), { target: { value: 'main' } })
-    fireEvent.click(screen.getByRole('button', { name: '从 Git 安装' }))
-    await waitFor(() => {
-      expect(request).toHaveBeenCalledWith('plugins.install', {
-        sourceType: 'git',
-        sourceRef: JSON.stringify({ repoUrl: 'https://github.com/acme/kit.git', ref: 'main' }),
-      })
-    })
   })
 
-  it('shows safeMode banner, handles load/install errors, and renders text_only plugins', async () => {
+  it('shows safeMode banner, handles load/catalog errors, and renders text_only plugins', async () => {
     let failLoad = true
     const request = vi.fn(async (method: string) => {
       if (failLoad) throw new Error('load fail')
-      if (method === 'plugins.getCatalogUrl') {
-        return {
-          catalogUrl: 'https://raw.githubusercontent.com/960602906/cairn-plugins/main/index.json',
-        }
-      }
       if (method === 'plugins.fetchCatalog') {
-        return { catalog: { schemaVersion: 1, plugins: [] } }
+        throw new Error('catalog fail')
       }
       if (method === 'plugins.list') {
         return {
@@ -175,7 +187,6 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
           ],
         }
       }
-      if (method === 'plugins.install') throw new Error('install fail')
       return {}
     })
 
@@ -201,14 +212,10 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('plugin-row-acme.text')).toBeTruthy()
       expect(screen.getByText('当前处于安全模式，所有插件包已全局暂停。')).toBeTruthy()
+      expect(screen.queryByText('插件仓库源')).toBeNull()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '从 Git 仓库安装' }))
-    fireEvent.change(screen.getByLabelText('仓库 URL'), {
-      target: { value: 'https://github.com/acme/bad.git' },
-    })
-    fireEvent.change(screen.getByLabelText('标签或 commit SHA'), { target: { value: 'main' } })
-    fireEvent.click(screen.getByRole('button', { name: '从 Git 安装' }))
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })

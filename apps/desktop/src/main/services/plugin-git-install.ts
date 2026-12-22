@@ -2,7 +2,7 @@
  * Git 插件仓库安装：把锁定 ref 的仓库克隆到受管只读缓存目录（ADR-0072，M16-01）。
  */
 import fsp from 'node:fs/promises'
-import { existsSync, lstatSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import type { GitRunner } from '@cairn/checkpoint'
 import { PluginGitSourceRefSchema, RpcError, type PluginGitSourceRef } from '@cairn/protocol'
@@ -109,16 +109,41 @@ export async function materializePluginGitCheckout(input: {
   return { checkoutDir: cacheDir, pluginRoot }
 }
 
-/** 卸载时删除受管缓存目录（零残留）。 */
-export function removePluginCacheDir(
+/** 校验 `installPath` 位于 `cacheRoot` 下，返回受管顶层缓存目录（`<cacheRoot>/<entry>/`）。 */
+export function managedPluginCacheEntryDir(
   cacheRoot: string,
-  pluginId: string,
   installPath: string,
-): void {
-  const expected = path.join(cacheRoot, pluginCacheDirName(pluginId))
-  const normalizedInstall = path.resolve(installPath)
-  if (!normalizedInstall.startsWith(path.resolve(expected))) return
-  if (existsSync(expected)) {
-    rmSync(expected, { recursive: true, force: true })
+): string | undefined {
+  const root = path.resolve(cacheRoot)
+  let cursor = path.resolve(installPath)
+  if (cursor === root || !cursor.startsWith(`${root}${path.sep}`)) return undefined
+  let parent = path.dirname(cursor)
+  while (parent !== root) {
+    cursor = parent
+    parent = path.dirname(cursor)
   }
+  return cursor
+}
+
+/** 安装校验通过后，将哈希缓存目录重命名为清单 `pluginId`（零孤儿目录）。 */
+export function migratePluginCacheDir(
+  cacheRoot: string,
+  fromPluginId: string,
+  toPluginId: string,
+): void {
+  const fromName = pluginCacheDirName(fromPluginId)
+  const toName = pluginCacheDirName(toPluginId)
+  if (fromName === toName) return
+  const from = path.join(cacheRoot, fromName)
+  const to = path.join(cacheRoot, toName)
+  if (!existsSync(from)) return
+  if (existsSync(to)) rmSync(to, { recursive: true, force: true })
+  renameSync(from, to)
+}
+
+/** 按实际 `installPath` 删除受管缓存（目录直装与 Git 哈希目录均适用）。 */
+export function removePluginCacheDir(cacheRoot: string, installPath: string): void {
+  const entry = managedPluginCacheEntryDir(cacheRoot, installPath)
+  if (!entry) return
+  if (existsSync(entry)) rmSync(entry, { recursive: true, force: true })
 }

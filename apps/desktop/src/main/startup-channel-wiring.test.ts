@@ -8,6 +8,7 @@ import {
   isTelegramPrivateChatUpdate,
   mapSessionEventToChannelAction,
   scheduleFinishedChannelPayload,
+  telegramPollingOffset,
 } from './startup-channel-wiring.js'
 import type { TelegramUpdate } from './services/telegram-channel.js'
 
@@ -113,6 +114,8 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
     expect(isTelegramPrivateChatUpdate(groupUpdate)).toBe(false)
     expect(isTelegramPrivateChatUpdate(privateUpdate)).toBe(true)
     expect(filterTelegramPrivateUpdates([groupUpdate, privateUpdate])).toEqual([privateUpdate])
+    expect(telegramPollingOffset([groupUpdate, privateUpdate])).toBe(3)
+    expect(telegramPollingOffset([])).toBeUndefined()
   })
 
   it('builds schedule.finished payloads and revokes tokens when desktop resolves approval', async () => {

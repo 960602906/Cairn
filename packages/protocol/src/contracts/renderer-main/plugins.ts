@@ -70,6 +70,8 @@ export const pluginsRequests = {
       /** 实际用于拉取目录的有效 URL（未自定义时为官方默认目录）。 */
       catalogUrl: z.string().url().max(1_000),
       configuredCatalogUrl: z.string().url().max(1_000).optional(),
+      /** 拉取目录时合并的源列表（始终包含官方默认目录）。 */
+      catalogSourceUrls: z.array(z.string().url().max(1_000)).min(1),
     }),
   },
   'plugins.setCatalogUrl': {
@@ -80,6 +82,7 @@ export const pluginsRequests = {
       ok: z.literal(true),
       catalogUrl: z.string().url().max(1_000),
       configuredCatalogUrl: z.string().url().max(1_000).optional(),
+      catalogSourceUrls: z.array(z.string().url().max(1_000)).min(1),
     }),
   },
   'plugins.fetchCatalog': {

@@ -31,15 +31,20 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
         return { paused: remotePaused, activeTokens: 0 }
       }
       if (method === 'channels.upsert') {
+        const channelId = String(params['channelId'] ?? 'ch-1')
+        const existing = channels.find((c) => c.channelId === channelId)
         const ch: ChannelConfig = {
-          channelId: String(params['channelId'] ?? 'ch-1'),
-          type: (params['type'] as ChannelConfig['type']) ?? 'webhook',
-          name: String(params['name']),
+          channelId,
+          type: (params['type'] as ChannelConfig['type']) ?? existing?.type ?? 'webhook',
+          name: String(params['name'] ?? existing?.name ?? ''),
           enabled: Boolean(params['enabled']),
-          events: (params['events'] as ChannelConfig['events']) ?? ['approval.requested'],
-          endpointUrl: String(params['endpointUrl'] ?? ''),
-          createdAt: 1,
-          updatedAt: 1,
+          events:
+            (params['events'] as ChannelConfig['events']) ??
+            existing?.events ??
+            (['approval.requested'] as ChannelConfig['events']),
+          endpointUrl: String(params['endpointUrl'] ?? existing?.endpointUrl ?? ''),
+          createdAt: existing?.createdAt ?? 1,
+          updatedAt: 2,
         }
         channels = [ch]
         return { channel: ch }
@@ -48,7 +53,7 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
         const log: ChannelDeliveryLog = {
           deliveryId: 'd-1',
           channelId: 'ch-1',
-          eventType: 'schedule.finished',
+          eventType: 'channels.test',
           ok: true,
           statusCode: 200,
           deliveredAt: 2,

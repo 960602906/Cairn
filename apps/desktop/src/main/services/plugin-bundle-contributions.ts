@@ -85,6 +85,52 @@ function listMdFiles(rootAbs: string, relDir: string | undefined): string[] {
     .sort()
 }
 
+/** `skills/foo.md` 与标准目录技能 `skills/foo/SKILL.md`（与 skill-service 一致）。 */
+export function listPluginSkillEntries(
+  rootAbs: string,
+  relDir: string | undefined,
+): readonly { readonly slug: string; readonly fileName: string }[] {
+  if (!relDir) return []
+  const safe = validatePluginRelativePath(relDir)
+  if (!safe) return []
+  const full = join(rootAbs, safe)
+  try {
+    if (!lstatSync(full).isDirectory()) return []
+  } catch {
+    return []
+  }
+  const out: Array<{ slug: string; fileName: string }> = []
+  for (const name of readdirSync(full).sort()) {
+    if (name.startsWith('.')) continue
+    const child = join(full, name)
+    let stat: ReturnType<typeof lstatSync>
+    try {
+      stat = lstatSync(child)
+    } catch {
+      continue
+    }
+    if (stat.isSymbolicLink()) continue
+    if (stat.isFile() && name.endsWith('.md')) {
+      const slug = name.slice(0, -3).toLowerCase()
+      if (SLUG_PATTERN.test(slug)) out.push({ slug, fileName: name })
+      continue
+    }
+    if (stat.isDirectory()) {
+      const skillFile = join(child, 'SKILL.md')
+      try {
+        const skillStat = lstatSync(skillFile)
+        if (!skillStat.isSymbolicLink() && skillStat.isFile()) {
+          const slug = name.toLowerCase()
+          if (SLUG_PATTERN.test(slug)) out.push({ slug, fileName: join(name, 'SKILL.md') })
+        }
+      } catch {
+        // skip
+      }
+    }
+  }
+  return out
+}
+
 function readBoundedFile(abs: string, maxBytes: number): string | undefined {
   try {
     const stat = lstatSync(abs)
@@ -118,10 +164,9 @@ export function loadPluginSkills(
     const safe = validatePluginRelativePath(dirRel)
     if (!safe) continue
     const skillRoot = join(bundle.installPath, safe)
-    for (const file of listMdFiles(bundle.installPath, dirRel)) {
-      const slug = file.slice(0, -3).toLowerCase()
-      if (!SLUG_PATTERN.test(slug)) continue
-      const abs = join(skillRoot, file)
+    for (const entry of listPluginSkillEntries(bundle.installPath, dirRel)) {
+      const { slug, fileName } = entry
+      const abs = join(skillRoot, fileName)
       const markdown = readBoundedFile(abs, PLUGIN_SKILL_MAX_BYTES)
       if (markdown === undefined) continue
       const sha256 = createHash('sha256').update(markdown, 'utf8').digest('hex')

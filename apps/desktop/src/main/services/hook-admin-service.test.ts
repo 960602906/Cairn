@@ -360,6 +360,46 @@ describe('hook-admin-service', () => {
     expect(trusted.service.configsForSession('s1').length).toBeGreaterThan(1)
   })
 
+  it('appends plugin hooks after global and project configs (M16-01)', () => {
+    const dir = tempDir()
+    const globalFile = path.join(dir, 'hooks.json')
+    writeFileSync(globalFile, JSON.stringify([{ event: 'beforeToolCall', command: 'echo global' }]))
+    const workspacePath = path.join(dir, 'project')
+    mkdirSync(path.join(workspacePath, '.cairn'), { recursive: true })
+    writeFileSync(
+      path.join(workspacePath, '.cairn', 'hooks.json'),
+      JSON.stringify([{ event: 'afterToolCall', command: 'echo project' }]),
+    )
+    const service = createHookAdminService({
+      globalFile,
+      storage: {
+        sessions: {
+          get: () => ({ sessionId: 's1', projectId: 'p1', workspacePath }),
+        },
+        projects: {
+          get: () => ({
+            projectId: 'p1',
+            name: 'Cairn',
+            path: workspacePath,
+            trustState: 'trusted',
+          }),
+        },
+      } as never,
+      workspaceTrust: { isTrusted: () => true, configStatus: vi.fn() } as never,
+      revealPath: vi.fn(),
+      safeMode: () => false,
+      pluginHooksForSession: () => [
+        { event: 'afterToolCall', command: 'echo plugin', scope: 'global' },
+      ],
+    })
+    const configs = service.configsForSession('s1')
+    expect(configs.map((item) => item.command)).toEqual([
+      'echo global',
+      'echo project',
+      'echo plugin',
+    ])
+  })
+
   it('lists agent hooks without a session and omits removed projects from configs', () => {
     const dir = tempDir()
     const globalFile = path.join(dir, 'hooks.json')

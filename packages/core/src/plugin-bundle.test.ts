@@ -5,6 +5,7 @@ import {
   pluginNamespaceAgent,
   pluginNamespaceCommand,
   pluginNamespaceSkill,
+  pluginShortName,
   validatePluginManifest,
   validatePluginRelativePath,
 } from './plugin-bundle.js'
@@ -41,12 +42,16 @@ describe('plugin-bundle pure helpers (ADR-0072, M16-01)', () => {
       name: 'Bad',
     })
     expect(badId.ok).toBe(false)
+    expect(validatePluginManifest(null).ok).toBe(false)
+    expect(validatePluginManifest({}).ok).toBe(false)
   })
 
   it('namespaces plugin assets and computes trust & active states', () => {
     expect(pluginNamespaceSkill('acme.kit', 'lint')).toBe('plugin:acme.kit:lint')
     expect(pluginNamespaceCommand('acme.kit', 'review')).toBe('kit:review')
     expect(pluginNamespaceAgent('acme.kit', 'auditor')).toBe('plugin:acme.kit:auditor')
+    expect(pluginShortName('acme.kit')).toBe('kit')
+    expect(pluginShortName('solo')).toBe('solo')
 
     const h1 = 'a'.repeat(64)
     const h2 = 'b'.repeat(64)

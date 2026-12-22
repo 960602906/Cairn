@@ -1,0 +1,57 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  managedPluginCacheEntryDir,
+  migratePluginCacheDir,
+  pluginCacheDirName,
+  removePluginCacheDir,
+} from './plugin-git-install.js'
+
+describe('plugin-git-install cache cleanup', () => {
+  const dirs: string[] = []
+  const root = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-plugin-cache-'))
+    dirs.push(dir)
+    return dir
+  }
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('finds managed cache entry for nested install paths', () => {
+    const cacheRoot = root()
+    const hashId = 'a1b2c3d4e5f6g7h8'
+    const installPath = join(cacheRoot, pluginCacheDirName(hashId), 'repo', 'plugins', 'kit')
+    mkdirSync(installPath, { recursive: true })
+    writeFileSync(join(installPath, 'cairn-plugin.json'), '{}')
+    expect(managedPluginCacheEntryDir(cacheRoot, installPath)).toBe(
+      join(cacheRoot, pluginCacheDirName(hashId)),
+    )
+  })
+
+  it('removes hash-keyed cache when plugin id differs from manifest id', () => {
+    const cacheRoot = root()
+    const hashId = 'deadbeef01234567'
+    const hashDir = join(cacheRoot, pluginCacheDirName(hashId), 'repo')
+    mkdirSync(hashDir, { recursive: true })
+    const installPath = join(hashDir, 'plugin')
+    mkdirSync(installPath)
+    const entry = managedPluginCacheEntryDir(cacheRoot, installPath)
+    expect(entry).toBe(join(cacheRoot, pluginCacheDirName(hashId)))
+    removePluginCacheDir(cacheRoot, installPath)
+    expect(existsSync(entry!)).toBe(false)
+  })
+
+  it('migrates cache directory from checkout id to manifest id', () => {
+    const cacheRoot = root()
+    const from = 'deadbeef01234567'
+    const to = 'cairn.starter'
+    mkdirSync(join(cacheRoot, pluginCacheDirName(from), 'repo'), { recursive: true })
+    migratePluginCacheDir(cacheRoot, from, to)
+    expect(
+      managedPluginCacheEntryDir(cacheRoot, join(cacheRoot, pluginCacheDirName(to), 'repo')),
+    ).toBe(join(cacheRoot, pluginCacheDirName(to)))
+  })
+})

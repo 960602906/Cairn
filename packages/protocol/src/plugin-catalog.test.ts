@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_PLUGIN_CATALOG_URL,
   PluginCatalogSchema,
+  listPluginCatalogSourceUrls,
   resolvePluginCatalogUrl,
 } from './plugin-catalog.js'
 
@@ -46,5 +47,17 @@ describe('plugin catalog (ADR-0072)', () => {
     expect(resolvePluginCatalogUrl('https://example.com/index.json')).toBe(
       'https://example.com/index.json',
     )
+    expect(listPluginCatalogSourceUrls(undefined)).toEqual([DEFAULT_PLUGIN_CATALOG_URL])
+    expect(listPluginCatalogSourceUrls('https://example.com/custom.json')).toEqual([
+      DEFAULT_PLUGIN_CATALOG_URL,
+      'https://example.com/custom.json',
+    ])
+    expect(listPluginCatalogSourceUrls(DEFAULT_PLUGIN_CATALOG_URL)).toEqual([
+      DEFAULT_PLUGIN_CATALOG_URL,
+    ])
+    expect(listPluginCatalogSourceUrls('  https://custom.test/index.json  ')).toEqual([
+      DEFAULT_PLUGIN_CATALOG_URL,
+      'https://custom.test/index.json',
+    ])
   })
 })
