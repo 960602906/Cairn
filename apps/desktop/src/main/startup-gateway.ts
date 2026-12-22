@@ -71,13 +71,15 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     storage,
     safeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
   })
-  let gatewayRef: ReturnType<typeof createRendererGateway> | undefined
+  const gatewayRef: { current: ReturnType<typeof createRendererGateway> | undefined } = {
+    current: undefined,
+  }
   const worktreeLifecycle = createWorktreeLifecycleService({
     storage,
     isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
     isProjectTrusted: (projectId) => workspaceTrust.isTrusted({ projectId }),
     shellPreference: () => settings.shell?.() ?? 'auto',
-    onStateChange: (state) => gatewayRef?.worktreeLifecycleChanged(state),
+    onStateChange: (state) => gatewayRef.current?.worktreeLifecycleChanged(state),
     onError: reportError,
   })
   worktreeWiring?.setLifecycle?.(worktreeLifecycle)
@@ -236,6 +238,6 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     onProtocolError: (error) => reportError(error),
   })
 
-  gatewayRef = gateway
+  gatewayRef.current = gateway
   return gateway
 }
