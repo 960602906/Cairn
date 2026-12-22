@@ -227,10 +227,25 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await dialog.getByRole('button', { name: '回退并重新开始' }).click()
 
     await expect(resumeButton(window)).toBeVisible({ timeout: 30_000 })
-    // 可见状态写在目标条可见文案的 title 上；sr-only 的 role=status 也有「已暂停」，不能用裸 getByText。
+    // 回退应写入 goal.paused(reason=rewind)；UI title 在 Windows 上可能晚于事件落库。
+    await expect
+      .poll(
+        () =>
+          ofType(readEvents(userData), 'goal.paused').some(
+            (event) => event.payload['reason'] === 'rewind',
+          ),
+        { timeout: 60_000 },
+      )
+      .toBe(true)
     const goalBar = window.getByRole('region', { name: '目标' })
-    await expect(goalBar.getByTitle('对话已回退')).toBeVisible({ timeout: 30_000 })
-    await expect(goalBar.locator('span.text-muted', { hasText: '已暂停' })).toBeVisible()
+    await expect(goalBar.locator('span.text-muted', { hasText: '已暂停' })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect
+      .poll(async () => goalBar.locator('span.text-muted').first().getAttribute('title'), {
+        timeout: 60_000,
+      })
+      .toBe('对话已回退')
   } finally {
     await mock.close()
   }
