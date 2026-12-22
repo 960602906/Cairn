@@ -41,9 +41,9 @@ function parseGitSourceRef(sourceRef: string): { repo?: string; ref?: string; su
       subpath?: string
     }
     return {
-      repo: parsed.repoUrl,
-      ref: parsed.ref,
-      subpath: parsed.subpath,
+      ...(parsed.repoUrl ? { repo: parsed.repoUrl } : {}),
+      ...(parsed.ref ? { ref: parsed.ref } : {}),
+      ...(parsed.subpath ? { subpath: parsed.subpath } : {}),
     }
   } catch {
     return {}
@@ -154,6 +154,25 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
       return hay.includes(q)
     })
   }, [catalogEntries, catalogFilter, catalogQuery])
+
+  const handleResetOfficial = async () => {
+    const main = client()
+    if (!main) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await main.request('plugins.setCatalogUrl', { catalogUrl: null })
+      setCustomCatalogDraft('')
+      setEffectiveCatalogUrl(res.catalogUrl ?? DEFAULT_PLUGIN_CATALOG_URL)
+      setCatalogEntries([])
+      setManageSourcesOpen(false)
+      await refreshCatalog()
+    } catch {
+      setError(t('plugins.error.catalog'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const handleSaveCatalogUrl = async () => {
     const main = client()
@@ -287,7 +306,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
       )}
 
       <SettingsCard aria-label={t('plugins.source.cardTitle')}>
-        <motion className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           <ResourceHeader title={t('plugins.source.cardTitle')} hint={t('plugins.source.cardHint')} />
           <div className="rounded-item border border-line bg-sunk/30 px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-2 text-ui text-fg">
@@ -358,10 +377,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => {
-                    setCustomCatalogDraft('')
-                    void handleSaveCatalogUrl()
-                  }}
+                  onClick={() => void handleResetOfficial()}
                 >
                   {t('plugins.source.resetOfficial')}
                 </Button>
@@ -407,7 +423,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
               </Button>
             </form>
           )}
-        </motion>
+        </div>
       </SettingsCard>
 
       <SettingsCard aria-label={t('plugins.installed.cardTitle')}>
@@ -464,7 +480,11 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                           <Switch
                             checked={plugin.enabledGlobal}
                             onCheckedChange={(checked) => void handleToggleGlobal(plugin, checked)}
-                            aria-label={t('plugins.action.enable')}
+                            aria-label={
+                              plugin.enabledGlobal
+                                ? t('plugins.action.disable')
+                                : t('plugins.action.enable')
+                            }
                           />
                           <span>{plugin.enabledGlobal ? t('plugins.action.disable') : t('plugins.action.enable')}</span>
                         </label>
@@ -646,9 +666,4 @@ function TrustBadge({
         : t(`plugins.trust.${trustState}`)}
     </span>
   )
-}
-
-/** @deprecated typo guard — keep DOM helper name local */
-function motion({ className, children }: { readonly className?: string; readonly children: React.ReactNode }) {
-  return <div className={className}>{children}</div>
 }

@@ -3,9 +3,9 @@ import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { GitRunner } from '@cairn/checkpoint'
 import type { Storage } from '@cairn/storage'
 import { createProjectService } from './services/project-service.js'
+import { cloneGitRepository } from './services/git-clone.js'
 import {
   checkoutGitBranch,
-  cloneGitRepository,
   createGitBranch,
   pullGitBranch,
   pushGitBranch,

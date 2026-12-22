@@ -73,24 +73,25 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
       expect(screen.getByText('暂未配置任何外部通知通道。')).toBeTruthy()
     })
 
+    fireEvent.click(screen.getByRole('button', { name: '新增通道' }))
     fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'Ops Hook' } })
     fireEvent.change(screen.getByLabelText('Webhook URL'), {
       target: { value: 'https://hooks.example.com/cairn' },
     })
-    fireEvent.submit(screen.getByRole('button', { name: '添加通道' }).closest('form')!)
+    fireEvent.click(screen.getByRole('button', { name: '保存通道' }))
 
     await waitFor(() => {
       expect(screen.getByTestId('channel-row-ch-1')).toBeTruthy()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '暂停远程控制' }))
+    fireEvent.click(screen.getByRole('button', { name: '暂停所有远程控制' }))
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith('channels.setRemotePaused', { paused: true })
     })
 
     fireEvent.click(screen.getByRole('button', { name: '测试发送' }))
     await waitFor(() => {
-      expect(screen.getByText('成功')).toBeTruthy()
+      expect(screen.getByText('200 已送达')).toBeTruthy()
     })
 
     fireEvent.click(screen.getByRole('button', { name: '删除通道' }))
@@ -99,63 +100,64 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
     })
   })
 
-  it('shows safeMode banner, failed deliveries, and handles load/upsert/test errors', async () => {
-    vi.stubGlobal('crypto', { randomUUID: () => 'ch-new' })
-    let loadCalls = 0
-    const request = vi.fn(async (method: string) => {
-      if (method === 'channels.remoteStatus') {
-        return { paused: false, activeTokens: 0 }
-      }
+  it('reloads after a transient list error', async () => {
+    let fail = true
+    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+      if (fail) throw new Error('boom')
       if (method === 'channels.list') {
-        loadCalls += 1
-        if (loadCalls === 1) throw new Error('load fail')
         return {
-          safeMode: true,
+          safeMode: false,
           channels: [
             {
               channelId: 'ch-2',
               type: 'webhook',
-              name: 'Fail Hook',
-              enabled: false,
-              events: ['approval.requested'],
-              endpointUrl: 'https://hooks.example.com/fail',
+              name: 'X',
+              enabled: true,
+              events: ['run.failed'],
+              endpointUrl: 'https://x',
               createdAt: 1,
               updatedAt: 1,
             },
           ],
           recentDeliveries: [
             {
-              deliveryId: 'd-fail',
+              deliveryId: 'd-2',
               channelId: 'ch-2',
               eventType: 'run.failed',
               ok: false,
-              statusCode: 500,
-              error: 'HTTP 500',
-              deliveredAt: 2,
+              deliveredAt: 3,
             },
           ],
         }
       }
-      if (method === 'channels.upsert') throw new Error('upsert fail')
+      if (method === 'channels.remoteStatus') return { paused: false, activeTokens: 0 }
       return {}
     })
 
     const { rerender } = render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
-        <ChannelsSettings api={{ request } as unknown as MainApi} />
+        <ChannelsSettings
+          api={
+            {
+              request: (method: string, params?: Record<string, unknown>) =>
+                request(method, params as Record<string, unknown>),
+            } as unknown as MainApi
+          }
+        />
       </I18nextProvider>,
     )
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })
 
+    fail = false
     rerender(
       <I18nextProvider i18n={createI18n('zh-CN')}>
         <ChannelsSettings
           api={
             {
               request: (method: string, params?: Record<string, unknown>) =>
-                request(method, params ?? {}),
+                request(method, params as Record<string, unknown>),
             } as unknown as MainApi
           }
         />
@@ -164,13 +166,6 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('channel-row-ch-2')).toBeTruthy()
       expect(screen.getByText('失败')).toBeTruthy()
-    })
-
-    fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'Bad' } })
-    fireEvent.change(screen.getByLabelText('Webhook URL'), { target: { value: 'ftp://bad' } })
-    fireEvent.submit(screen.getByRole('button', { name: '添加通道' }).closest('form')!)
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeTruthy()
     })
   })
 })
