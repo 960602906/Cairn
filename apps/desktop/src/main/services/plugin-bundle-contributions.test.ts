@@ -59,6 +59,17 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     },
   })
 
+  it('uses skill frontmatter description when present', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'skills'))
+    writeFileSync(
+      join(root, 'skills', 'hint.md'),
+      '---\ndescription: From frontmatter\n---\n# Title\nBody text.',
+    )
+    const skill = loadPluginSkills([bundle(root, false)])[0]?.skill
+    expect(skill?.description).toBe('From frontmatter')
+  })
+
   it('loads directory skills from skills/<name>/SKILL.md', () => {
     const root = makeDir()
     mkdirSync(join(root, 'skills', 'commit-message'), { recursive: true })
@@ -143,6 +154,11 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     expect(loadPluginMcpSpecs([active])).toEqual([])
   })
 
+  it('returns no active bundles when plugin service is missing', () => {
+    expect(activeBundlesOf(undefined, 'p1')).toEqual([])
+    expect(listPluginSkillEntries('/tmp', undefined)).toEqual([])
+  })
+
   it('parses plugin agent ids', () => {
     expect(isPluginAgentId('plugin:acme.kit:auditor')).toBe(true)
     expect(isPluginAgentId('project:foo')).toBe(false)
@@ -225,6 +241,15 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     const rules = loadPluginScopedRuleEntries([active])
     expect(rules[0]?.truncated).toBe(true)
     expect(rules[0]?.body).toContain('Truncated')
+  })
+
+  it('skips hooks when the hooks path is invalid', () => {
+    const root = makeDir()
+    const active = {
+      ...bundle(root, true),
+      manifest: { ...bundle(root, true).manifest, contributes: { hooks: '../escape' } },
+    }
+    expect(loadPluginHooks([active])).toEqual([])
   })
 
   it('preserves hook scope when already set', () => {
@@ -351,5 +376,26 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     const commands = loadPluginSlashCommands([active])
     expect(commands[0]).toMatchObject({ name: 'kit:plan', mode: 'plan' })
     expect(loadPluginMcpSpecs([active]).map((s) => s.serverKey)).toEqual(['ok'])
+  })
+
+  it('ignores invalid mcp.json payloads', () => {
+    const root = makeDir()
+    writeFileSync(join(root, 'mcp.json'), '{not-json')
+    const base = bundle(root, true)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { mcp: './mcp.json' } },
+    }
+    expect(loadPluginMcpSpecs([active])).toEqual([])
+  })
+
+  it('skips hooks when the hooks path is invalid', () => {
+    const root = makeDir()
+    const base = bundle(root, true)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { hooks: '../escape' } },
+    }
+    expect(loadPluginHooks([active])).toEqual([])
   })
 })

@@ -220,4 +220,42 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })
   })
+
+  it('filters executable catalog entries and surfaces install failures', async () => {
+    const executableEntry: PluginCatalogEntry = {
+      ...catalogEntry,
+      id: 'acme.exec',
+      name: 'Exec Kit',
+      capabilities: {
+        skills: [],
+        rules: [],
+        commands: [],
+        agents: [],
+        hookCommands: ['lint'],
+        mcpServers: [],
+        hasExecutable: true,
+      },
+    }
+    const request = vi.fn(async (method: string) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry, executableEntry] } }
+      }
+      if (method === 'plugins.list') return { safeMode: false, plugins: [] }
+      if (method === 'plugins.installCatalogEntry') throw new Error('install fail')
+      return {}
+    })
+    renderPlugins({ request } as unknown as MainApi)
+    await waitFor(() => {
+      expect(screen.getByText('Exec Kit')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '含可执行能力' }))
+    await waitFor(() => {
+      expect(screen.queryByText('Cairn Starter')).toBeNull()
+      expect(screen.getByText('Exec Kit')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy()
+    })
+  })
 })

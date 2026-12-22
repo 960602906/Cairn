@@ -1,9 +1,19 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PLUGIN_CATALOG_URL } from '@cairn/protocol'
 import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
+import { pluginCacheDirName } from './plugin-git-install.js'
 import { createPluginBundleService, scanPluginDirectory } from './plugin-bundle-service.js'
 
 describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
@@ -365,6 +375,31 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       catalogUrl: 'https://example.com/only.json',
     })
     expect(merged.catalog.plugins).toEqual([])
+    configured = 'https://example.com/extra.json'
+    const fetchImpl = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({
+        schemaVersion: 1,
+        plugins: [
+          {
+            id: url.includes('extra') ? 'custom.extra' : 'cairn-starter',
+            name: url.includes('extra') ? 'Extra' : 'Starter',
+            description: '',
+            version: '1.0.0',
+            repoUrl: 'https://github.com/x/r.git',
+            ref: 'main',
+          },
+        ],
+      }),
+    })) as unknown as typeof fetch
+    const merging = createPluginBundleService({
+      storage: createMemoryStorage(),
+      getCatalogUrl: () => configured,
+      fetchImpl,
+    })
+    const { catalog: mergedCatalog } = await merging.fetchCatalog({})
+    expect(mergedCatalog.plugins).toHaveLength(2)
+    expect(mergedCatalog.plugins.map((p) => p.id).sort()).toEqual(['cairn-starter', 'custom.extra'])
   })
 
   it('installs catalog entries via git cache and removes cache dir on uninstall', async () => {
@@ -402,6 +437,8 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     }
     const { plugin } = await service.installCatalogEntry({ entry })
     expect(plugin.id).toBe('acme.catalog')
+    const again = await service.installCatalogEntry({ entry })
+    expect(again.plugin.id).toBe('acme.catalog')
     const installPath = storage.pluginBundles.get('acme.catalog')?.installPath
     expect(installPath).toBeTruthy()
     service.remove({ pluginId: 'acme.catalog' })
@@ -409,5 +446,85 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     if (installPath) {
       expect(() => scanPluginDirectory(installPath)).toThrow()
     }
+  })
+
+  it('migrates git cache dirs from checkout hash to manifest id after install', async () => {
+    const cacheRoot = makeDir('cairn-plugin-cache-')
+    const template = makeDir('cairn-plugin-template-')
+    writeFileSync(
+      join(template, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.migrated',
+        version: '1.0.0',
+        name: 'Migrated Kit',
+      }),
+    )
+    const sourceRef = JSON.stringify({
+      repoUrl: 'https://github.com/acme/migrate.git',
+      ref: 'main',
+    })
+    const git = {
+      binary: 'git',
+      run: vi.fn(async (args: readonly string[], opts?: { cwd?: string }) => {
+        if (args[0] === 'clone' && opts?.cwd) {
+          cpSync(template, opts.cwd, { recursive: true })
+        }
+        return { code: 0, stderr: '', stdout: Buffer.from('') }
+      }),
+    }
+    const service = createPluginBundleService({
+      storage: createMemoryStorage(),
+      cacheRoot,
+      git,
+    })
+    const { plugin } = await service.install({ sourceType: 'git', sourceRef })
+    expect(plugin.id).toBe('acme.migrated')
+    const checkoutId = createHash('sha256').update(sourceRef).digest('hex').slice(0, 16)
+    const migratedDir = join(cacheRoot, pluginCacheDirName('acme.migrated'))
+    const hashDir = join(cacheRoot, pluginCacheDirName(checkoutId))
+    expect(existsSync(migratedDir)).toBe(true)
+    expect(existsSync(hashDir)).toBe(false)
+    expect(() => scanPluginDirectory(join(migratedDir, 'repo'))).not.toThrow()
+  })
+
+  it('rejects catalog entries whose id does not match the manifest', async () => {
+    const cacheRoot = makeDir('cairn-plugin-cache-')
+    const template = makeDir('cairn-plugin-template-')
+    writeFileSync(
+      join(template, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.manifest',
+        version: '1.0.0',
+        name: 'Manifest Kit',
+      }),
+    )
+    const git = {
+      binary: 'git',
+      run: vi.fn(async (args: readonly string[], opts?: { cwd?: string }) => {
+        if (args[0] === 'clone' && opts?.cwd) {
+          cpSync(template, opts.cwd, { recursive: true })
+        }
+        return { code: 0, stderr: '', stdout: Buffer.from('') }
+      }),
+    }
+    const service = createPluginBundleService({
+      storage: createMemoryStorage(),
+      cacheRoot,
+      git,
+    })
+    await expect(
+      service.installCatalogEntry({
+        entry: {
+          id: 'acme.catalog',
+          name: 'Catalog Kit',
+          description: '',
+          version: '1.0.0',
+          repoUrl: 'https://github.com/acme/catalog.git',
+          ref: 'main',
+        },
+      }),
+    ).rejects.toThrow(/plugins\.invalid_manifest/)
   })
 })

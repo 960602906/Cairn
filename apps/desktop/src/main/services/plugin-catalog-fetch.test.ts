@@ -70,6 +70,10 @@ describe('fetchPluginCatalog', () => {
     expect(merged.plugins.find((p) => p.id === 'extra.plugin')?.name).toBe('Extra')
   })
 
+  it('merges an empty catalog list', () => {
+    expect(mergePluginCatalogs([])).toEqual({ schemaVersion: 1, plugins: [] })
+  })
+
   it('keeps plugins without updatedAt when merging', () => {
     const merged = mergePluginCatalogs([
       { schemaVersion: 1, plugins: officialIndex.plugins },
@@ -86,9 +90,15 @@ describe('fetchPluginCatalog', () => {
     const fetchFail = vi.fn(async () => {
       throw new TypeError('network down')
     }) as unknown as typeof fetch
+    const fetchStringFail = vi.fn(async () => {
+      throw 'offline'
+    }) as unknown as typeof fetch
     await expect(fetchPluginCatalog(DEFAULT_PLUGIN_CATALOG_URL, fetchFail)).rejects.toBeInstanceOf(
       RpcError,
     )
+    await expect(
+      fetchPluginCatalog(DEFAULT_PLUGIN_CATALOG_URL, fetchStringFail),
+    ).rejects.toBeInstanceOf(RpcError)
     const fetchBadStatus = vi.fn(async () => ({
       ok: false,
       status: 404,
