@@ -161,6 +161,57 @@ describe('createSandboxService', () => {
     await service.shutdown()
   })
 
+  it('keeps running when the allowlist proxy fails to start', async () => {
+    const onError = vi.fn()
+    const startProxy = vi.fn(async () => {
+      throw new Error('proxy bind failed')
+    })
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: ['example.com'],
+      },
+      startProxy,
+      onError,
+    })
+    const ctx = await service.forCommands({ sessionId: 's1', runId: 'r1' })
+    expect(ctx?.policy.proxyPort).toBeUndefined()
+    expect(ctx?.proxyEnv).toBeUndefined()
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'proxy bind failed' }))
+    await service.shutdown()
+  })
+
+  it('does not publish blocked events without an audit context', async () => {
+    const published: UnsequencedEvent[] = []
+    const startProxy: typeof startSandboxNetworkProxy = vi.fn(async (opts) => {
+      opts.onBlocked?.({
+        host: 'blocked.test',
+        port: 443,
+        method: 'CONNECT',
+        reason: 'domain_not_allowed',
+      })
+      return {
+        port: 18_005,
+        token: 't',
+        env: () => ({}),
+        close: async () => undefined,
+      }
+    })
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: [],
+      },
+      startProxy,
+      events: { publish: (batch) => (published.push(...batch), []) },
+    })
+    await service.forCommands()
+    expect(published).toHaveLength(0)
+    await service.shutdown()
+  })
+
   it('swallows publish errors from sandbox.network.blocked', async () => {
     const onError = vi.fn()
     const startProxy: typeof startSandboxNetworkProxy = vi.fn(async (opts) => {

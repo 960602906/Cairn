@@ -1745,6 +1745,47 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
     expect(events.at(-2)?.type).toBe('turn.completed')
   })
 
+  it('轮次成功结束时 turn_end 检查点不可用则不发出 checkpoint.created', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'cp1',
+        skippedLarge: [],
+        nestedRepos: [],
+        warnings: '',
+      })
+      .mockResolvedValueOnce(undefined)
+    const { engine, events } = await start(reply(), { checkpoints: { create } })
+    await engine.prompt({ messageId: 'u1', content: text('hi') })
+    expect(create).toHaveBeenCalledWith('turn_end')
+    expect(
+      events.filter((e) => e.payload && (e.payload as { reason?: string }).reason === 'turn_end'),
+    ).toHaveLength(0)
+    expect(events.at(-1)?.type).toBe('turn.completed')
+  })
+
+  it('turn_end 检查点创建失败时调用 onCheckpointError 且本轮仍正常完成', async () => {
+    const onCheckpointError = vi.fn()
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'cp1',
+        skippedLarge: [],
+        nestedRepos: [],
+        warnings: '',
+      })
+      .mockRejectedValueOnce(new Error('turn_end git failed'))
+    const { engine, events } = await start(reply(), {
+      checkpoints: { create },
+      onCheckpointError,
+    })
+    await engine.prompt({ messageId: 'u1', content: text('hi') })
+    expect(onCheckpointError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'turn_end git failed' }),
+    )
+    expect(events.at(-1)?.type).toBe('turn.completed')
+  })
+
   it('检查点漏掉大文件、嵌套仓库或带警告时，事件透传这些字段（P1-6）', async () => {
     const create = vi.fn(async () => ({
       id: 'cp1',
