@@ -56,6 +56,7 @@ it('exports the public API', () => {
     'project-hook-trust',
     'project-worktree-script-trust',
     'session-fork-lineage',
+    'plugin-bundles',
   ])
   expect(storage.StorageErrorCode.SeqConflict).toBe('storage.seq_conflict')
   const error = new storage.StorageError(storage.StorageErrorCode.NotFound)

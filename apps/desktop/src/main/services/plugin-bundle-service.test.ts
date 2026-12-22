@@ -139,5 +139,32 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     )
     const installed = service.install({ sourceType: 'local', sourceRef: textDir })
     expect(installed.plugin.trustState).toBe('text_only')
+
+    // Missing directory, missing manifest, invalid JSON, invalid schema
+    expect(() => scanPluginDirectory(join(textDir, 'nope'))).toThrow(/plugins\./)
+    const emptyDir = makeDir('cairn-plugin-empty-')
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+    writeFileSync(join(emptyDir, 'cairn-plugin.json'), '{bad json')
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+    writeFileSync(join(emptyDir, 'cairn-plugin.json'), JSON.stringify({ schemaVersion: 99 }))
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+
+    // Global enable/disable and missing plugin errors
+    service.setEnabled({ pluginId: 'acme.text', enabled: false })
+    expect(service.activeBundles()).toHaveLength(0)
+    service.setEnabled({ pluginId: 'acme.text', enabled: true })
+    expect(service.activeBundles()).toHaveLength(1)
+
+    expect(() => service.trust({ pluginId: 'missing', contentSha256: 'a'.repeat(64) })).toThrow(
+      /plugins\.not_found/,
+    )
+    expect(() => service.revokeTrust({ pluginId: 'missing' })).toThrow(/plugins\.not_found/)
+    expect(() => service.setEnabled({ pluginId: 'missing', enabled: false })).toThrow(/not_found/)
+    expect(() => service.remove({ pluginId: 'missing' })).not.toThrow()
+
+    // Disk removal degrades gracefully during list()
+    rmSync(textDir, { recursive: true, force: true })
+    const afterDelete = service.list()
+    expect(afterDelete.plugins).toHaveLength(1)
   })
 })
