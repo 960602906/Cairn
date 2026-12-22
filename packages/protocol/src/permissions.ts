@@ -46,18 +46,78 @@ export const PermissionMatch = z
   .strict()
 export type PermissionMatch = z.infer<typeof PermissionMatch>
 
+export const PermissionRuleAssertions = z
+  .object({
+    shouldMatch: z.array(NonEmpty).max(20).optional(),
+    shouldNotMatch: z.array(NonEmpty).max(20).optional(),
+  })
+  .strict()
+export type PermissionRuleAssertions = z.infer<typeof PermissionRuleAssertions>
+
 export const PermissionRule = z.object({
   id: Id,
   scope: PermissionScope,
   effect: PermissionEffect,
   match: PermissionMatch,
   source: PermissionRuleSource,
+  /** 可选正反例自检断言（M15-03）：保存前校验防过宽通配符误放行。 */
+  assertions: PermissionRuleAssertions.optional(),
 })
 export type PermissionRule = z.infer<typeof PermissionRule>
 
+export const PermissionMatchedRuleInfo = z.object({
+  id: Id,
+  scope: PermissionScope,
+  source: PermissionRuleSource,
+  effect: PermissionEffect,
+  suppressed: z.boolean(),
+})
+export type PermissionMatchedRuleInfo = z.infer<typeof PermissionMatchedRuleInfo>
+
+export const PermissionGuardExplain = z.object({
+  effect: z.enum(['ask', 'deny']),
+  reasonCode: z.string().min(1),
+  overridable: z.boolean(),
+  overriddenByRule: z.boolean(),
+})
+export type PermissionGuardExplain = z.infer<typeof PermissionGuardExplain>
+
+export const PermissionAssertionCheck = z.object({
+  sample: z.string().min(1),
+  kind: z.enum(['shouldMatch', 'shouldNotMatch']),
+  passed: z.boolean(),
+  matchedRule: z.boolean(),
+  finalDecision: PermissionEffect,
+  shadowedWarning: z.boolean().optional(),
+})
+export type PermissionAssertionCheck = z.infer<typeof PermissionAssertionCheck>
+
+export const PermissionExplainResult = z.object({
+  finalDecision: PermissionEffect,
+  winningSource: z.enum([
+    'guard',
+    'rule',
+    'third-party-default',
+    'category-default',
+    'artifact-default',
+  ]),
+  reasonCode: z.string().min(1).optional(),
+  overridable: z.boolean().optional(),
+  guard: PermissionGuardExplain.optional(),
+  matchedRules: z.array(PermissionMatchedRuleInfo),
+  parsedCommand: z
+    .object({
+      segments: z.array(z.string()),
+      reliable: z.boolean(),
+    })
+    .optional(),
+  assertions: z.array(PermissionAssertionCheck).optional(),
+})
+export type PermissionExplainResult = z.infer<typeof PermissionExplainResult>
+
 /**
- * 四种权限模式（架构 §10.3，ADR-0048）：前三种只是预设规则；“完全访问”另有一组放行所有工具的预设，
- * 并跳过强制拦截（计划模式除外）。
+ * 五种权限模式（架构 §10.3，ADR-0048，ADR-0070）：
+ * `smart-auto` 与 `ask` 共享空预设，由主进程安全分类器评估低风险调用后决定是否单次放行。
  */
-export const PermissionMode = z.enum(['read-only', 'ask', 'auto', 'full-access'])
+export const PermissionMode = z.enum(['read-only', 'ask', 'smart-auto', 'auto', 'full-access'])
 export type PermissionMode = z.infer<typeof PermissionMode>

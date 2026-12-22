@@ -249,3 +249,67 @@ export function ToolRow({
     </li>
   )
 }
+
+export function McpToolLoadingCard({
+  totalTools,
+  mode,
+  threshold,
+  onChangeMode,
+  onChangeThreshold,
+}: {
+  readonly totalTools: number
+  readonly mode: 'auto' | 'eager' | 'lazy'
+  readonly threshold: number
+  readonly onChangeMode: (mode: 'auto' | 'eager' | 'lazy') => void
+  readonly onChangeThreshold: (threshold: number) => void
+}) {
+  const { t } = useTranslation('settings')
+  const lazyActive =
+    totalTools > 0 && (mode === 'lazy' || (mode === 'auto' && totalTools > threshold))
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-raise px-4 py-3 shadow-hair2">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-note font-medium text-fg">{t('mcp.loading.title')}</span>
+          <span className="rounded bg-sunk px-2 py-0.5 text-caption text-muted">
+            {lazyActive
+              ? t('mcp.loading.statusLazy', { count: totalTools })
+              : t('mcp.loading.statusEager', { count: totalTools })}
+          </span>
+        </div>
+        <p className="mt-0.5 text-note text-muted">{t('mcp.loading.hint')}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className={`${selectClass} w-auto`}
+          aria-label={t('mcp.loading.modeAria')}
+          value={mode}
+          onChange={(event) => onChangeMode(event.target.value as 'auto' | 'eager' | 'lazy')}
+        >
+          <option value="auto">{t('mcp.loading.mode.auto')}</option>
+          <option value="eager">{t('mcp.loading.mode.eager')}</option>
+          <option value="lazy">{t('mcp.loading.mode.lazy')}</option>
+        </select>
+        {mode === 'auto' && (
+          <label className="flex items-center gap-1.5 whitespace-nowrap text-note text-muted">
+            {t('mcp.loading.threshold')}
+            <input
+              type="number"
+              min={1}
+              max={200}
+              aria-label={t('mcp.loading.thresholdAria')}
+              value={threshold}
+              onChange={(event) => {
+                const parsed = Number.parseInt(event.target.value, 10)
+                if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
+                  onChangeThreshold(parsed)
+                }
+              }}
+              className="h-8 w-16 rounded-item border border-line bg-surface px-2 text-note tabular text-fg"
+            />
+          </label>
+        )}
+      </div>
+    </div>
+  )
+}

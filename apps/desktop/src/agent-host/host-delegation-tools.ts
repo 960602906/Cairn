@@ -21,7 +21,6 @@ import {
   runPipelineToolSpec,
   operatingSystemName,
   toolOutputBudget,
-  toolSelected,
   ToolError,
   ToolErrorCode,
   type AgentRunHandle,
@@ -46,11 +45,13 @@ import {
   type HookConfig,
   type MainForHost,
   type McpToolExposure,
+  type McpToolLoadingConfig,
   type ModelRef,
   type PermissionMode,
   type PermissionRule,
   type RpcEndpoint,
   RpcError,
+  type RunSnapshotMcpTools,
   type RunSnapshotMemory,
   type RunAgentRef,
   type SkillCatalogEntry,
@@ -58,6 +59,7 @@ import {
   sandboxExecution,
 } from '@cairn/protocol'
 import { createLoadSkillTool, createPathResolver, createStartCommandTool } from '@cairn/tools'
+import { createMcpLazyController } from './host-mcp-lazy.js'
 import { registerHostLspTool } from './host-lsp-tools.js'
 import { createHostApprovalGate } from './approval-gate.js'
 import { createHostChangeRecorder } from './change-recorder.js'
@@ -101,6 +103,7 @@ interface DelegationInit {
   readonly secondaryRoots?: readonly string[] | undefined
   readonly shell?: 'auto' | 'cmd' | undefined
   readonly hooks?: readonly HookConfig[] | undefined
+  readonly mcpToolLoading?: McpToolLoadingConfig | undefined
   readonly git?:
     | { readonly binary: string; readonly env?: Readonly<Record<string, string>> | undefined }
     | undefined
@@ -132,6 +135,7 @@ export interface DelegationToolsContext {
     call: ModelCallSnapshot,
     skills: readonly { name: string; description: string; pinned: boolean }[],
     memory?: RunSnapshotMemory,
+    mcpTools?: RunSnapshotMcpTools,
   ) => void
   readonly pinnedSkillBody: (body: string) => string
   readonly localDate: (ms: number) => string
@@ -230,6 +234,12 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
           : await options.registerTools?.(childRegistry, workspace.path, init.shell ?? 'auto')) ??
       {}
     registerMcpToolsInto(childRegistry, resolved.mcpTools)
+    const childMcpLazy = createMcpLazyController({
+      registry: childRegistry,
+      tools: resolved.mcpTools,
+      getAgentDefinition: () => definition,
+      config: init.mcpToolLoading,
+    })
     if (childRegistry.get('read_file')) registerHostLspTool(childRegistry, endpoint)
     childRegistry.register(
       createStartCommandTool({
@@ -306,7 +316,7 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
       workspace.path,
       workspace.gitDir,
     )
-    const specs = childRegistry.specs((tool) => toolSelected(definition.tools, tool))
+    const specs = childMcpLazy.visibleSpecs('normal', false)
     const hasTools = specs.length > 0
     const childPipeline = hasTools
       ? createToolPipeline({
@@ -398,6 +408,9 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
         ...(input.projectInstructions ? { projectInstructions: input.projectInstructions } : {}),
         ...(input.memory ? { memory: input.memory } : {}),
         ...(skillList.length > 0 ? { skills: skillList } : {}),
+        ...(childMcpLazy.deferredCatalog
+          ? { deferredMcpCatalog: childMcpLazy.deferredCatalog }
+          : {}),
       })
       return `${prompt}\n\n${DELEGATE_RESULT_INSTRUCTION}`
     }
@@ -433,19 +446,13 @@ export function createDelegationTools(ctx: DelegationToolsContext) {
             ...(pinnedSkills.length > 0 ? { skillList: pinnedSkills } : {}),
           }),
           // 显式回填子运行工具，防止任何回退路径把父运行的编排工具塞进来。
-          tools: specs,
+          tools: childMcpLazy.visibleSpecs('normal', false),
         }
       },
       onModelCall: (call) =>
-        reportModelCall(
-          call,
-          resolved.skills.map((skill) => ({
-            name: skill.name,
-            description: skill.description,
-            pinned: skill.pinned,
-          })),
-        ),
+        reportModelCall(call, resolved.skills, undefined, childMcpLazy.snapshotStats()),
       tools: specs,
+      refreshTools: childMcpLazy.refreshTools,
       checkpoints: workspace.checkpoints,
       ...(childHookBus
         ? {

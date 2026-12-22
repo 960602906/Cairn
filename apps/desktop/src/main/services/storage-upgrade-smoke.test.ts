@@ -23,7 +23,7 @@ describe('0.1.x large database upgrade', () => {
         })
         const first = generated.sessions[0]!
 
-        // v0.1.18 的 schema 是 35；之后依次新增 0036～0047。
+        // v0.1.18 的 schema 是 35；之后依次新增 0036～0049。
         const legacy = new Database(file)
         legacy.exec('DROP TABLE session_view_snapshots')
         legacy.prepare('DELETE FROM schema_migrations WHERE version = 36').run()
@@ -38,7 +38,7 @@ describe('0.1.x large database upgrade', () => {
         try {
           expect(storage.migration).toMatchObject({
             from: 35,
-            to: 47,
+            to: 49,
             backupFile: `${file}.v35-${NOW}.bak`,
           })
           expect(storage.migration?.applied).toEqual(
@@ -54,6 +54,8 @@ describe('0.1.x large database upgrade', () => {
               '0045_session-workspace-reclaimed',
               '0046_project-folders',
               '0047_project-hook-trust',
+              '0048_project-worktree-script-trust',
+              '0049_session-fork-lineage',
             ]),
           )
           expect(storage.events.count()).toBe(generated.eventCount)

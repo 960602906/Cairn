@@ -27,6 +27,11 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
     workspacePath: 'C:\\code\\demo',
     title: '新会话',
   },
+  'session.forked': {
+    sourceSessionId: 's-parent',
+    upToSeq: 4,
+    worktree: true,
+  },
   'session.renamed': { title: '重命名' },
   'session.model.changed': { model },
   'session.team.changed': {
@@ -138,6 +143,21 @@ const validPayloads: { [K in EventType]: EventPayload<K> } = {
     reasonCode: 'permission.default_ask',
   },
   'approval.resolved': { approvalId: 'a1', decision: 'allow_once', decidedBy: 'user' },
+  'approval.classified': {
+    approvalId: 'a1',
+    toolName: 'run_command',
+    verdict: 'allow',
+    riskLevel: 'low',
+    reason: 'Safe unit test command',
+    model,
+    latencyMs: 120,
+  },
+  'sandbox.network.blocked': {
+    host: 'evil.example.com',
+    port: 443,
+    method: 'CONNECT',
+    reason: 'domain_not_allowed',
+  },
   'file.changed': { changeId: 'ch1', path: 'src/a.ts', kind: 'modify' },
   'checkpoint.created': { checkpointId: 'cp1', reason: 'turn_start' },
   'checkpoint.restored': { checkpointId: 'cp1', truncateConversation: false },

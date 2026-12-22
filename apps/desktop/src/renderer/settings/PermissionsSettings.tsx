@@ -17,6 +17,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { projectDisplayName } from '../project-name.js'
 import { useSessionStore } from '../store-context.js'
+import { PermissionRuleTester } from './PermissionRuleTester.js'
 import { SandboxSettings } from './SandboxSettings.js'
 import { Button, cn, IconButton, SegmentedControl, Spinner } from '../ui/index.js'
 import { Field, inputClass, selectClass as baseSelectClass, SettingsCard } from './Field.js'
@@ -38,7 +39,7 @@ import {
 } from './permissions-model.js'
 import { SettingsHeader } from './SettingsPage.js'
 
-const MODES: readonly PermissionMode[] = ['read-only', 'ask', 'auto', 'full-access']
+const MODES: readonly PermissionMode[] = ['read-only', 'ask', 'smart-auto', 'auto', 'full-access']
 const DEFAULT_MODE: PermissionMode = DEFAULT_PERMISSION_MODE
 
 function ModeCards() {
@@ -49,7 +50,7 @@ function ModeCards() {
     <div
       role="radiogroup"
       aria-label={t('permissions.mode.label')}
-      className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
+      className="grid grid-cols-5 gap-2 max-[1100px]:grid-cols-2 max-[520px]:grid-cols-1"
     >
       {MODES.map((option) => (
         <button
@@ -366,6 +367,7 @@ export function PermissionsSettings() {
           </div>
         )}
       </div>
+      <PermissionRuleTester mode={mode} />
       <SandboxSettings />
     </>
   )

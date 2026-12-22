@@ -7,6 +7,7 @@
  */
 import { useTranslation } from 'react-i18next'
 import { Check, ShieldCheck, ShieldOff, X } from 'lucide-react'
+import { SANDBOX_DOMAIN_PRESETS, type SandboxDomainPresetId } from '@cairn/core'
 import {
   DEFAULT_SANDBOX_NETWORK,
   DEFAULT_SANDBOX_PROFILE,
@@ -28,7 +29,8 @@ const PROFILE_OPTIONS: readonly SandboxDefaultProfile[] = [
   'workspace-write',
   'danger-full-access',
 ]
-const NETWORK_OPTIONS: readonly SandboxNetwork[] = ['none', 'internet', 'private']
+const NETWORK_OPTIONS: readonly SandboxNetwork[] = ['none', 'allowlist', 'internet', 'private']
+const PRESET_IDS: readonly SandboxDomainPresetId[] = ['npm', 'pypi', 'github', 'crates', 'golang']
 const UNAVAILABLE_OPTIONS: readonly SandboxUnavailableBehavior[] = ['deny', 'ask']
 const WINDOWS_CHECK_KEYS = ['restrictedToken', 'lowIntegrity', 'jobObject', 'appContainer'] as const
 const DARWIN_CHECK_KEYS = ['seatbelt'] as const
@@ -204,6 +206,7 @@ export function SandboxSettings() {
           onChange={(next) => void updateSettings({ sandboxNetwork: next })}
         />
       </Field>
+      {network === 'allowlist' && <AllowlistDomainsField />}
       <Field
         label={t('general.sandbox.unavailable.label')}
         hint={t('general.sandbox.unavailable.hint')}
@@ -220,5 +223,62 @@ export function SandboxSettings() {
       </Field>
       <CapabilityPanel status={status} />
     </SettingsGroup>
+  )
+}
+
+function AllowlistDomainsField() {
+  const { t } = useTranslation('settings')
+  const domains = useSessionStore((s) => s.settings?.sandboxAllowedDomains) ?? []
+  const updateSettings = useSessionStore((s) => s.updateSettings)
+
+  const togglePreset = (id: SandboxDomainPresetId) => {
+    const presetDomains = SANDBOX_DOMAIN_PRESETS[id]
+    const allPresent = presetDomains.every((d) => domains.includes(d))
+    const next = allPresent
+      ? domains.filter((d) => !presetDomains.includes(d))
+      : [...new Set([...domains, ...presetDomains])]
+    void updateSettings({ sandboxAllowedDomains: next })
+  }
+
+  return (
+    <Field label={t('general.sandbox.allowlist.label')} hint={t('general.sandbox.allowlist.hint')}>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {PRESET_IDS.map((id) => {
+            const active = SANDBOX_DOMAIN_PRESETS[id].every((d) => domains.includes(d))
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => togglePreset(id)}
+                className={cn(
+                  'rounded-item border px-2 py-0.5 text-note transition-colors',
+                  active
+                    ? 'border-ink bg-ink text-ink-fg'
+                    : 'border-line bg-paper text-fg2 hover:bg-hover',
+                )}
+              >
+                {id}
+              </button>
+            )
+          })}
+        </div>
+        <textarea
+          rows={3}
+          aria-label={t('general.sandbox.allowlist.label')}
+          placeholder={t('general.sandbox.allowlist.placeholder')}
+          value={domains.join('\n')}
+          onChange={(e) => {
+            const list = e.target.value
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter((line) => line !== '')
+            void updateSettings({ sandboxAllowedDomains: list })
+          }}
+          className="w-full rounded-item bg-paper px-2.5 py-1.5 font-mono text-note text-fg shadow-field outline-none"
+        />
+      </div>
+    </Field>
   )
 }

@@ -110,12 +110,31 @@ export interface RuleDraft {
   readonly tool: RuleTool
   readonly pattern: string
   readonly scope: string
+  /** 可选自检正例（每行一条）。 */
+  readonly shouldMatch?: string
+  /** 可选自检反例（每行一条）。 */
+  readonly shouldNotMatch?: string
 }
 
 export const GLOBAL_SCOPE = 'global'
 
 export function newRuleDraft(): RuleDraft {
-  return { effect: 'allow', tool: 'run_command', pattern: '', scope: GLOBAL_SCOPE }
+  return {
+    effect: 'allow',
+    tool: 'run_command',
+    pattern: '',
+    scope: GLOBAL_SCOPE,
+    shouldMatch: '',
+    shouldNotMatch: '',
+  }
+}
+
+export function parseAssertionLines(raw: string | undefined): string[] {
+  if (!raw) return []
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
 }
 
 /** 表单的问题：不限工具时必须填写路径，否则规则会匹配所有调用。 */
@@ -131,6 +150,9 @@ export function ruleFromDraft(
   if (ruleDraftProblem(draft)) return undefined
   const pattern = draft.pattern.trim()
   const project = draft.scope !== GLOBAL_SCOPE
+  const shouldMatch = parseAssertionLines(draft.shouldMatch)
+  const shouldNotMatch = parseAssertionLines(draft.shouldNotMatch)
+  const hasAssertions = shouldMatch.length > 0 || shouldNotMatch.length > 0
   return {
     rule: {
       id,
@@ -141,6 +163,14 @@ export function ruleFromDraft(
         ...(pattern ? { [targetOf(draft.tool)]: [pattern] } : {}),
       },
       source: 'user',
+      ...(hasAssertions
+        ? {
+            assertions: {
+              ...(shouldMatch.length > 0 ? { shouldMatch } : {}),
+              ...(shouldNotMatch.length > 0 ? { shouldNotMatch } : {}),
+            },
+          }
+        : {}),
     },
     ...(project ? { projectId: draft.scope } : {}),
   }

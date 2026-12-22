@@ -823,4 +823,24 @@ describe('model settings', () => {
     expect(reloaded.get()).not.toHaveProperty('updateSkippedVersion')
     expect(reloaded.get()).not.toHaveProperty('updateInstalledVersion')
   })
+
+  it('persists and resets mcpToolLoadingMode and mcpLazyLoadThreshold (M15-02)', () => {
+    const { settings } = setup()
+    expect(settings.get().mcpToolLoadingMode).toBeUndefined()
+    expect(settings.get().mcpLazyLoadThreshold).toBeUndefined()
+
+    expect(settings.update({ mcpToolLoadingMode: 'lazy', mcpLazyLoadThreshold: 25 })).toMatchObject(
+      {
+        mcpToolLoadingMode: 'lazy',
+        mcpLazyLoadThreshold: 25,
+      },
+    )
+    expect(read()).toMatchObject({ mcpToolLoadingMode: 'lazy', mcpLazyLoadThreshold: 25 })
+
+    // Resetting to defaults ('auto' / 15 / null) omits fields from file
+    const reset = settings.update({ mcpToolLoadingMode: 'auto', mcpLazyLoadThreshold: 15 })
+    expect(reset).not.toHaveProperty('mcpToolLoadingMode')
+    expect(reset).not.toHaveProperty('mcpLazyLoadThreshold')
+    expect(settings.update({ mcpToolLoadingMode: null, mcpLazyLoadThreshold: null })).toBeTruthy()
+  })
 })

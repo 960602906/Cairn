@@ -560,13 +560,19 @@ export class RunEngine {
   }
 
   async #executeTool(call: RuntimeToolCall, signal: AbortSignalLike): Promise<RuntimeToolResult> {
-    return executeToolCall(
+    const result = await executeToolCall(
       this.#runtimeCtx(),
       this.#toolingApproval,
       call,
       signal,
       this.#awaitingApproval,
     )
+    const nextTools = this.#o.refreshTools?.()
+    if (nextTools !== undefined) {
+      this.#tools = nextTools
+      this.#session?.setTools?.(nextTools)
+    }
+    return result
   }
 
   #toolCallRejected(call: RuntimeToolCall, error: ErrorInfo): void {

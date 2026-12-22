@@ -40,7 +40,7 @@ import {
 import { BaseUrl, ModelCompat, ModelProfile, ProviderKind } from '../providers.js'
 import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
-import { McpToolExposure } from '../mcp.js'
+import { McpToolExposure, McpToolLoadingConfig } from '../mcp.js'
 import {
   SESSION_MESSAGE_CONTENT_MAX,
   SESSION_MESSAGE_TITLE_MAX,
@@ -126,6 +126,14 @@ export const HostApprovalRequest = z.object({
     .optional(),
   reasonCode: z.string().min(1),
   matchedRuleIds: z.array(Id),
+  /** 智能守护分类器退回人工审批时的风险提示（ADR-0070，M15-06）。 */
+  classifierNote: z
+    .object({
+      riskLevel: z.enum(['low', 'medium', 'high']),
+      reason: z.string(),
+      fallback: z.boolean().optional(),
+    })
+    .optional(),
 })
 export type HostApprovalRequest = z.infer<typeof HostApprovalRequest>
 
@@ -225,6 +233,8 @@ export const HostForMain = defineSide({
           .optional(),
         /** MCP 工具（M3-09）：定义下发宿主，调用经 `host.mcp.call` 回主进程。 */
         mcpTools: z.array(McpToolExposure).optional(),
+        /** MCP 工具按需懒加载配置（M15-02）；省略时按 `auto`（阈值 15）判定。 */
+        mcpToolLoading: McpToolLoadingConfig.optional(),
         /** 本会话的独立产物目录绝对路径（ADR-0059）；提供后支持 `@artifacts/…` 读写与 `CAIRN_ARTIFACTS_DIR`。 */
         artifactsDir: z.string().min(1).optional(),
         /** 安全模式（M13-07）：下发给宿主，用于禁用浏览器预览等本地能力。 */

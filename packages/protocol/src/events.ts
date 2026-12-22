@@ -131,6 +131,14 @@ const payloadSchemas = {
     /** 会话使用的模型（M1-04a）。 */
     model: ModelRef.optional(),
   }),
+  /** 会话由另一会话的指定历史序号分叉创建（M15-05）。 */
+  'session.forked': z.object({
+    sourceSessionId: Id,
+    upToSeq: z.number().int().nonnegative(),
+    turnId: z.string().optional(),
+    worktree: z.boolean(),
+    baseCommit: z.string().optional(),
+  }),
   /**
    * 重命名会话。`source` 为 `auto` 时是自动标题（M3-01）；省略或 `user` 表示用户改过，
    * 之后不再自动改标题。
@@ -324,6 +332,24 @@ const payloadSchemas = {
     decision: z.union([ApprovalDecision, z.literal('cancelled')]),
     decidedBy: z.enum(['user', 'rule', 'system']),
     feedback: z.string().optional(),
+  }),
+  /** 智能守护分类器评估审计事件（ADR-0070，M15-06）。 */
+  'approval.classified': z.object({
+    approvalId: Id,
+    toolName: z.string().min(1),
+    verdict: z.enum(['allow', 'ask']),
+    riskLevel: z.enum(['low', 'medium', 'high']),
+    reason: z.string(),
+    model: ModelRef.optional(),
+    latencyMs: DurationMs,
+    fallback: z.boolean().optional(),
+  }),
+  /** 沙箱网络白名单代理拦截出站请求事件（ADR-0071，M15-07）。 */
+  'sandbox.network.blocked': z.object({
+    host: z.string().min(1),
+    port: z.number().int().min(1).max(65_535),
+    method: z.string().min(1),
+    reason: z.string().min(1),
   }),
 
   // ---------- 改动与检查点 ----------

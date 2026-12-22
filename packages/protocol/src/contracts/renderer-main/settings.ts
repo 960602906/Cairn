@@ -1,7 +1,13 @@
 import { z } from 'zod'
 import { ErrorInfo, Id, ModelRef, Timestamp } from '../../common.js'
 import { INSTRUCTIONS_MAX_LENGTH } from '../../limits.js'
-import { PermissionMode, PermissionRule } from '../../permissions.js'
+import { McpToolLoadingMode } from '../../mcp.js'
+import {
+  PermissionExplainResult,
+  PermissionMode,
+  PermissionRule,
+  ToolCategory,
+} from '../../permissions.js'
 import {
   CONFIG_ID_PATTERN,
   IconSource,
@@ -75,6 +81,10 @@ export const Settings = z.object({
    * 省略时关闭向量召回，只走 SQLite FTS5。
    */
   memoryEmbeddingModel: ModelRef.optional(),
+  /** 智能守护审批分类模型（ADR-0070，M15-06）；未配置时回退会话模型。 */
+  safetyClassifierModel: ModelRef.optional(),
+  /** 智能守护分类器超时毫秒数（ADR-0070，默认 8000）。 */
+  smartAutoTimeoutMs: z.number().int().min(1_000).max(30_000).optional(),
   permissionMode: PermissionMode.optional(),
   instructions: z.string().min(1).max(INSTRUCTIONS_MAX_LENGTH).optional(),
   theme: Theme.optional(),
@@ -86,8 +96,10 @@ export const Settings = z.object({
    * 没有设置时不出现，按 `danger-full-access`。
    */
   sandboxProfile: SandboxDefaultProfile.optional(),
-  /** 网络策略（M5-04）。没有设置时不出现，按 `internet`。 */
+  /** 网络策略（M5-04，ADR-0071）。没有设置时不出现，按 `internet`。 */
   sandboxNetwork: SandboxNetwork.optional(),
+  /** `sandboxNetwork: 'allowlist'` 时的允许域名列表（ADR-0071，M15-07）。 */
+  sandboxAllowedDomains: z.array(z.string().min(1).max(255)).max(100).optional(),
   /** 沙箱不可用时的行为（M5-04）。没有设置时不出现，按逐次询问。 */
   sandboxUnavailable: SandboxUnavailableBehavior.optional(),
   /**
@@ -137,6 +149,10 @@ export const Settings = z.object({
    * 受安全模式与并发冷启动上限保护。
    */
   lspAutoStartOnEdit: z.boolean().optional(),
+  /** MCP 工具 Schema 加载策略（M15-02）；默认 `auto`（省略）。 */
+  mcpToolLoadingMode: McpToolLoadingMode.optional(),
+  /** `auto` 模式下启用 MCP 工具懒加载的阈值（M15-02）；默认 15（省略）。 */
+  mcpLazyLoadThreshold: z.number().int().min(1).max(200).optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -152,6 +168,10 @@ export const SettingsPatch = z.object({
   goalJudgeModel: ModelRef.nullable().optional(),
   /** null 清除，关闭记忆向量召回。 */
   memoryEmbeddingModel: ModelRef.nullable().optional(),
+  /** null 清除，回到默认模型。 */
+  safetyClassifierModel: ModelRef.nullable().optional(),
+  /** null 恢复默认 8000ms。 */
+  smartAutoTimeoutMs: z.number().int().min(1_000).max(30_000).nullable().optional(),
   permissionMode: PermissionMode.optional(),
   /** 空字符串或 null 清除自定义说明。 */
   instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).nullable().optional(),
@@ -163,6 +183,7 @@ export const SettingsPatch = z.object({
   activityNotifications: z.boolean().optional(),
   sandboxProfile: SandboxDefaultProfile.optional(),
   sandboxNetwork: SandboxNetwork.optional(),
+  sandboxAllowedDomains: z.array(z.string().min(1).max(255)).max(100).nullable().optional(),
   sandboxUnavailable: SandboxUnavailableBehavior.optional(),
   /** false 关闭自动检查；true 恢复默认（保存时省略）。 */
   updateAutoCheck: z.boolean().optional(),
@@ -188,6 +209,10 @@ export const SettingsPatch = z.object({
   promptSuggestions: z.boolean().optional(),
   /** true 开启编辑时按需冷启动语言服务端（写入 true）；false 恢复默认（保存时省略）。 */
   lspAutoStartOnEdit: z.boolean().optional(),
+  /** `auto` 或 null 恢复默认（保存时省略）。 */
+  mcpToolLoadingMode: McpToolLoadingMode.nullable().optional(),
+  /** 15 或 null 恢复默认（保存时省略）。 */
+  mcpLazyLoadThreshold: z.number().int().min(1).max(200).nullable().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 
@@ -326,5 +351,19 @@ export const settingsRequests = {
   'permissions.delete': {
     params: z.object({ ruleId: Id }),
     result: z.object({}),
+  },
+  /**
+   * 权限规则试运行器与断言自检（M15-03）：无副作用判定一条测试命令/路径的命中规则链、强制守卫与最终效果。
+   */
+  'permissions.test': {
+    params: z.object({
+      tool: z.string().min(1).max(128),
+      category: ToolCategory.optional(),
+      target: z.string().max(4000).optional(),
+      mode: PermissionMode.optional(),
+      projectId: Id.optional(),
+      draftRule: PermissionRule.optional(),
+    }),
+    result: PermissionExplainResult,
   },
 }

@@ -1,5 +1,5 @@
 /** 权限模式菜单。 */
-import { Check, ChevronDown, Eye, ShieldCheck, ShieldOff, Zap } from 'lucide-react'
+import { Check, ChevronDown, Eye, ShieldCheck, ShieldOff, Sparkles, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PermissionMode } from '@cairn/protocol'
@@ -17,12 +17,14 @@ export const DEFAULT_PERMISSION_MODE: PermissionMode = 'full-access'
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   'read-only',
   'ask',
+  'smart-auto',
   'auto',
   'full-access',
 ]
 const PERMISSION_ICONS = {
   'read-only': Eye,
   ask: ShieldCheck,
+  'smart-auto': Sparkles,
   auto: Zap,
   'full-access': ShieldOff,
 } as const

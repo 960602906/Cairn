@@ -205,11 +205,48 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   const storedPromptSuggestions = (): boolean | undefined =>
     stored['promptSuggestions'] === false ? false : undefined
 
+  const storedMcpToolLoadingMode = () => {
+    const parsed = Settings.shape.mcpToolLoadingMode.safeParse(stored['mcpToolLoadingMode'])
+    return parsed.success && parsed.data !== 'auto' ? parsed.data : undefined
+  }
+
+  const storedMcpLazyLoadThreshold = (): number | undefined => {
+    const parsed = Settings.shape.mcpLazyLoadThreshold.safeParse(stored['mcpLazyLoadThreshold'])
+    return parsed.success && parsed.data !== 15 ? parsed.data : undefined
+  }
+
+  const storedSafetyClassifierModel = (
+    providers: readonly ProviderConfig[],
+  ): ModelRef | undefined => {
+    const parsed = ModelRef.safeParse(stored['safetyClassifierModel'])
+    return parsed.success && modelIn(providers, parsed.data) ? parsed.data : undefined
+  }
+  const storedSmartAutoTimeoutMs = (): number | undefined => {
+    const raw = stored['smartAutoTimeoutMs']
+    return typeof raw === 'number' &&
+      Number.isInteger(raw) &&
+      raw >= 1_000 &&
+      raw <= 30_000 &&
+      raw !== 8_000
+      ? raw
+      : undefined
+  }
+
+  const storedSandboxAllowedDomains = (): string[] | undefined => {
+    const raw = stored['sandboxAllowedDomains']
+    if (!Array.isArray(raw)) return undefined
+    const cleaned = raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+    return cleaned.length > 0 ? cleaned : undefined
+  }
+
   const current = (): Settings => {
     const providers = storage.providers.list()
     const defaultModel = storedDefaultModel(providers)
     const goalJudgeModel = storedGoalJudgeModel(providers)
     const memoryEmbeddingModel = storedMemoryEmbeddingModel(providers)
+    const safetyClassifierModel = storedSafetyClassifierModel(providers)
+    const smartAutoTimeoutMs = storedSmartAutoTimeoutMs()
+    const sandboxAllowedDomains = storedSandboxAllowedDomains()
     const permissionMode = storedMode()
     const instructions = storedInstructions()
     const theme = storedTheme()
@@ -220,18 +257,23 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const updateInstalledVersion = storedUpdateInstalledVersion()
     const hardwareAcceleration = storedHardwareAcceleration()
     const promptSuggestions = storedPromptSuggestions()
+    const mcpToolLoadingMode = storedMcpToolLoadingMode()
+    const mcpLazyLoadThreshold = storedMcpLazyLoadThreshold()
     return {
       locale: resolveLocale(stored['locale'], systemLocales()),
       providers,
       ...(defaultModel ? { defaultModel } : {}),
       ...(goalJudgeModel ? { goalJudgeModel } : {}),
       ...(memoryEmbeddingModel ? { memoryEmbeddingModel } : {}),
+      ...(safetyClassifierModel ? { safetyClassifierModel } : {}),
+      ...(smartAutoTimeoutMs !== undefined ? { smartAutoTimeoutMs } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(instructions ? { instructions } : {}),
       ...(theme ? { theme } : {}),
       ...(shell ? { shell } : {}),
       ...(sandboxProfile ? { sandboxProfile } : {}),
       ...(sandboxNetwork ? { sandboxNetwork } : {}),
+      ...(sandboxAllowedDomains ? { sandboxAllowedDomains } : {}),
       ...(sandboxUnavailable ? { sandboxUnavailable } : {}),
       ...(updateLastCheckedAt !== undefined ? { updateLastCheckedAt } : {}),
       ...(updateSkippedVersion ? { updateSkippedVersion } : {}),
@@ -246,6 +288,8 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(hardwareAcceleration === false ? { hardwareAcceleration: false } : {}),
       ...(promptSuggestions === false ? { promptSuggestions: false } : {}),
       ...(stored['lspAutoStartOnEdit'] === true ? { lspAutoStartOnEdit: true } : {}),
+      ...(mcpToolLoadingMode ? { mcpToolLoadingMode } : {}),
+      ...(mcpLazyLoadThreshold !== undefined ? { mcpLazyLoadThreshold } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -289,11 +333,26 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (patch.memoryEmbeddingModel !== undefined) {
         next['memoryEmbeddingModel'] = patch.memoryEmbeddingModel ?? undefined
       }
+      if (patch.safetyClassifierModel !== undefined) {
+        next['safetyClassifierModel'] = patch.safetyClassifierModel ?? undefined
+      }
+      if (patch.smartAutoTimeoutMs !== undefined) {
+        next['smartAutoTimeoutMs'] =
+          patch.smartAutoTimeoutMs === null || patch.smartAutoTimeoutMs === 8_000
+            ? undefined
+            : patch.smartAutoTimeoutMs
+      }
       if (patch.permissionMode !== undefined) next['permissionMode'] = patch.permissionMode
       if (patch.theme !== undefined) next['theme'] = patch.theme
       if (patch.shell !== undefined) next['shell'] = patch.shell
       if (patch.sandboxProfile !== undefined) next['sandboxProfile'] = patch.sandboxProfile
       if (patch.sandboxNetwork !== undefined) next['sandboxNetwork'] = patch.sandboxNetwork
+      if (patch.sandboxAllowedDomains !== undefined) {
+        next['sandboxAllowedDomains'] =
+          patch.sandboxAllowedDomains === null || patch.sandboxAllowedDomains.length === 0
+            ? undefined
+            : patch.sandboxAllowedDomains
+      }
       if (patch.sandboxUnavailable !== undefined) {
         next['sandboxUnavailable'] = patch.sandboxUnavailable
       }
@@ -346,6 +405,18 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         // 关是默认值，不写入文件
         next['lspAutoStartOnEdit'] = patch.lspAutoStartOnEdit ? true : undefined
       }
+      if (patch.mcpToolLoadingMode !== undefined) {
+        next['mcpToolLoadingMode'] =
+          patch.mcpToolLoadingMode === null || patch.mcpToolLoadingMode === 'auto'
+            ? undefined
+            : patch.mcpToolLoadingMode
+      }
+      if (patch.mcpLazyLoadThreshold !== undefined) {
+        next['mcpLazyLoadThreshold'] =
+          patch.mcpLazyLoadThreshold === null || patch.mcpLazyLoadThreshold === 15
+            ? undefined
+            : patch.mcpLazyLoadThreshold
+      }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件
         next['onboardingSeen'] = patch.onboardingSeen ? true : undefined
@@ -355,7 +426,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         next['instructions'] = patch.instructions?.trim() ? patch.instructions : undefined
       }
       // 默认模型或判定模型所在的提供方 / 模型被删除时一并清除
-      for (const key of ['defaultModel', 'goalJudgeModel']) {
+      for (const key of ['defaultModel', 'goalJudgeModel', 'safetyClassifierModel']) {
         const kept = ModelRef.safeParse(next[key])
         if (kept.success && !modelIn(providers, kept.data)) next[key] = undefined
       }

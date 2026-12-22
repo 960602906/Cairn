@@ -1,7 +1,7 @@
 import { presetRules } from '@cairn/core'
 import type { PermissionRule } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createPermissionService } from './permission-service.js'
 
 const rule = (
@@ -134,5 +134,70 @@ describe('createPermissionService', () => {
     expect(() => service.addUserRule(rule('g', 'global', { source: 'user' }))).toThrow(
       expect.objectContaining({ code: 'storage.conflict' }),
     )
+  })
+
+  it('rethrows unexpected errors from the rule repository', () => {
+    const { storage, service } = setup()
+    const boom = new Error('boom')
+    vi.spyOn(storage.permissionRules, 'add').mockImplementation(() => {
+      throw boom
+    })
+    expect(() => service.addUserRule(rule('boom', 'global', { source: 'user' }))).toThrow(boom)
+  })
+
+  it('explains effective permissions and evaluates draft rule assertions via testRule (M15-03)', () => {
+    const { service } = setup()
+    service.addUserRule(
+      {
+        id: 'u-allow-npm',
+        scope: 'global',
+        effect: 'allow',
+        match: { tool: 'run_command', command: ['npm test*'] },
+        source: 'user',
+      },
+      undefined,
+    )
+    const allowed = service.testRule({ tool: 'run_command', target: 'npm test --watch' })
+    expect(allowed.finalDecision).toBe('allow')
+    expect(allowed.winningSource).toBe('rule')
+
+    const blocked = service.testRule({ tool: 'run_command', target: 'rm -rf /', mode: 'auto' })
+    expect(blocked.finalDecision).toBe('deny')
+    expect(blocked.winningSource).toBe('guard')
+
+    const fullAccess = service.testRule({
+      tool: 'run_command',
+      target: 'rm -rf /',
+      mode: 'full-access',
+    })
+    expect(fullAccess.finalDecision).toBe('allow')
+
+    const withDraft = service.testRule({
+      tool: 'run_command',
+      target: 'git status',
+      projectId: 'p1',
+      draftRule: {
+        id: 'draft-1',
+        scope: 'project',
+        effect: 'allow',
+        match: { tool: 'run_command', command: ['git *'] },
+        source: 'user',
+        assertions: {
+          shouldMatch: ['git status'],
+          shouldNotMatch: ['git push --force'],
+        },
+      },
+    })
+    expect(withDraft.finalDecision).toBe('allow')
+    expect(withDraft.assertions).toHaveLength(2)
+    expect(withDraft.assertions?.[1]?.passed).toBe(false)
+
+    // Non-command tool with path target, empty target, and explicit category
+    const writePath = service.testRule({ tool: 'edit_file', target: 'src/index.ts' })
+    expect(writePath.finalDecision).toBe('ask')
+    const emptyWrite = service.testRule({ tool: 'edit_file', target: '   ' })
+    expect(emptyWrite.finalDecision).toBe('ask')
+    const emptyCmd = service.testRule({ tool: 'run_command', category: 'execute' })
+    expect(emptyCmd.finalDecision).toBe('ask')
   })
 })

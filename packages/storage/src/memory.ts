@@ -47,6 +47,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     projects: new Map(),
     projectFolders: new Map(),
     projectHookTrust: new Map(),
+    projectWorktreeScriptTrust: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -252,6 +253,36 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
       },
     },
 
+    projectWorktreeScriptTrust: {
+      get(projectId, configRelPath) {
+        const record = live().projectWorktreeScriptTrust.get(`${projectId}\0${configRelPath}`)
+        return record === undefined ? undefined : copy(record)
+      },
+      set(input) {
+        if (!live().projects.has(input.projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId: input.projectId })
+        }
+        const record = {
+          projectId: input.projectId,
+          configRelPath: input.configRelPath,
+          sha256: input.sha256,
+          status: input.status,
+          decidedAt: now(),
+        }
+        live().projectWorktreeScriptTrust.set(`${input.projectId}\0${input.configRelPath}`, record)
+        return copy(record)
+      },
+      revoke(projectId, configRelPath) {
+        live().projectWorktreeScriptTrust.delete(`${projectId}\0${configRelPath}`)
+      },
+      list(projectId) {
+        return [...live().projectWorktreeScriptTrust.values()]
+          .filter((record) => record.projectId === projectId)
+          .sort((a, b) => a.configRelPath.localeCompare(b.configRelPath))
+          .map(copy)
+      },
+    },
+
     sessions: {
       create(input: CreateSessionInput) {
         const s = live()
@@ -269,6 +300,9 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           trialDraftHash,
           trialTeamId,
           trialTeamDraftHash,
+          forkedFromSessionId,
+          forkedFromSeq,
+          forkedFromTurnId,
           ...rest
         } = input
         const record: SessionRecord = {
@@ -277,6 +311,9 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           kind: kind ?? 'normal',
           ...(trialAgentId === undefined ? {} : { trialAgentId }),
           ...(trialDraftHash === undefined ? {} : { trialDraftHash }),
+          ...(forkedFromSessionId === undefined ? {} : { forkedFromSessionId }),
+          ...(forkedFromSeq === undefined ? {} : { forkedFromSeq }),
+          ...(forkedFromTurnId === undefined ? {} : { forkedFromTurnId }),
           ...(trialTeamId === undefined ? {} : { trialTeamId }),
           ...(trialTeamDraftHash === undefined ? {} : { trialTeamDraftHash }),
           projectPath: project.path,
@@ -347,6 +384,12 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           throw new StorageError(StorageErrorCode.NotFound, { sessionId })
         }
         s.sessions.delete(sessionId)
+        for (const [childId, child] of s.sessions) {
+          if (child.forkedFromSessionId === sessionId) {
+            const { forkedFromSessionId: _cleared, ...restChild } = child
+            s.sessions.set(childId, restChild)
+          }
+        }
         s.sessionListHeads.delete(sessionId)
         s.events.delete(sessionId)
         for (const [changeId, change] of s.changes) {

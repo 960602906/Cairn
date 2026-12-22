@@ -93,7 +93,8 @@ import {
   registerHostHookReloadHandler,
 } from './host-hooks.js'
 import { localDate, pinnedSkillBody, sandboxFor } from './host-utils.js'
-import { createMcpToolRegistrar, visibleToolSpecs } from './host-mcp-tools.js'
+import { createMcpLazyController } from './host-mcp-lazy.js'
+import { createMcpToolRegistrar } from './host-mcp-tools.js'
 import { createHostLspFileNotifier, registerHostLspTool } from './host-lsp-tools.js'
 import { registerHostBrowserPreviewTool } from './host-browser-tools.js'
 import { createDelegationTools } from './host-delegation-tools.js'
@@ -501,9 +502,14 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         : {}),
     })
     const registerMcpToolsInto = createMcpToolRegistrar(endpoint, onError)
-    const visibleSpecs = (mode: 'normal' | 'plan', executing: boolean) =>
-      visibleToolSpecs(registry, agentDefinition, mode, executing)
     registerMcpToolsInto(registry, init.mcpTools ?? [])
+    const mcpLazy = createMcpLazyController({
+      registry,
+      tools: init.mcpTools ?? [],
+      getAgentDefinition: () => agentDefinition,
+      config: init.mcpToolLoading,
+    })
+    const visibleSpecs = mcpLazy.visibleSpecs
     if (hasBuiltinTools) registerHostLspTool(registry, endpoint)
     if (hasBuiltinTools) registerHostBrowserPreviewTool(registry, endpoint, init)
     /** 本轮启用的技能。`prepareTurn` 每轮替换，`load_skill` 按名称读取。 */
@@ -608,6 +614,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(agentDefinition?.instructions.trim()
         ? { agentInstructions: agentDefinition.instructions }
         : {}),
+      ...(mcpLazy.deferredCatalog ? { deferredMcpCatalog: mcpLazy.deferredCatalog } : {}),
     }
     const systemPrompt = buildSystemPrompt(promptBase)
     const toolPipeline = hasToolPipeline
@@ -684,15 +691,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           }
         : {}),
       onModelCall: (call) =>
-        reportModelCall(
-          call,
-          skillCatalog.map((skill) => ({
-            name: skill.name,
-            description: skill.description,
-            pinned: skill.pinned,
-          })),
-          turnMemory,
-        ),
+        reportModelCall(call, skillCatalog, turnMemory, mcpLazy.snapshotStats()),
       onModelCallError: onError,
       signal: shutdown.signal,
       createId: options.createId,
@@ -700,6 +699,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       ...(toolPipeline
         ? {
             tools: visibleSpecs('normal', false),
+            refreshTools: mcpLazy.refreshTools,
             toolPipeline,
           }
         : {}),

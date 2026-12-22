@@ -708,12 +708,36 @@ export interface ProjectHookTrustStore {
   list(projectId: string): ProjectHookTrustRecord[]
 }
 
+export interface ProjectWorktreeScriptTrustRecord {
+  readonly projectId: string
+  readonly configRelPath: string
+  readonly sha256: string
+  readonly status: 'trusted' | 'untrusted'
+  readonly decidedAt: number
+}
+
+export interface SetProjectWorktreeScriptTrustInput {
+  readonly projectId: string
+  readonly configRelPath: string
+  readonly sha256: string
+  readonly status: 'trusted' | 'untrusted'
+}
+
+export interface ProjectWorktreeScriptTrustStore {
+  get(projectId: string, configRelPath: string): ProjectWorktreeScriptTrustRecord | undefined
+  set(input: SetProjectWorktreeScriptTrustInput): ProjectWorktreeScriptTrustRecord
+  revoke(projectId: string, configRelPath: string): void
+  list(projectId: string): ProjectWorktreeScriptTrustRecord[]
+}
+
 export interface Storage {
   readonly projects: ProjectStore
   /** 项目副目录（多目录工作区）。 */
   readonly projectFolders: ProjectFolderStore
   /** 项目级 Hooks 配置哈希信任（M14 H-02）。 */
   readonly projectHookTrust: ProjectHookTrustStore
+  /** 项目级 Worktree 生命周期脚本配置哈希信任（M15-04）。 */
+  readonly projectWorktreeScriptTrust: ProjectWorktreeScriptTrustStore
   readonly sessions: SessionStore
   /** 跨会话消息信箱（ADR-0067）。 */
   readonly messages: SessionMessageStore

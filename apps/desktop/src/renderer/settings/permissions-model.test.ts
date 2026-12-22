@@ -2,6 +2,7 @@ import { presetRules } from '@cairn/core'
 import { describe, expect, it } from 'vitest'
 import {
   newRuleDraft,
+  parseAssertionLines,
   presetRows,
   ruleDraftProblem,
   ruleFromDraft,
@@ -70,5 +71,29 @@ describe('permissions model', () => {
     expect(ruleFromDraft({ ...any, pattern: '**/.env*' }, 'id')?.rule.match).toEqual({
       path: ['**/.env*'],
     })
+
+    expect(parseAssertionLines(undefined)).toEqual([])
+    expect(parseAssertionLines('  npm test \n\n pnpm build  ')).toEqual(['npm test', 'pnpm build'])
+    expect(
+      ruleFromDraft(
+        {
+          ...draft,
+          pattern: 'npm *',
+          shouldMatch: 'npm test',
+          shouldNotMatch: 'rm -rf /',
+        },
+        'id-assert',
+      )?.rule.assertions,
+    ).toEqual({ shouldMatch: ['npm test'], shouldNotMatch: ['rm -rf /'] })
+    const matchOnly = ruleFromDraft(
+      { ...draft, shouldMatch: 'git status\ngit diff', shouldNotMatch: '  ' },
+      'u1',
+    )
+    expect(matchOnly?.rule.assertions).toEqual({ shouldMatch: ['git status', 'git diff'] })
+    const notMatchOnly = ruleFromDraft(
+      { ...draft, shouldMatch: '', shouldNotMatch: 'git push --force' },
+      'u2',
+    )
+    expect(notMatchOnly?.rule.assertions).toEqual({ shouldNotMatch: ['git push --force'] })
   })
 })

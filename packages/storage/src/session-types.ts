@@ -35,6 +35,10 @@ export interface SessionRecord {
   readonly model?: ModelRef
   /** 本会话的思考强度覆盖（下一轮生效）；没有时用模型配置里的默认值。 */
   readonly thinkingLevel?: ReasoningEffort
+  /** 会话分支血缘（M15-05）：父会话删除时 `forkedFromSessionId` 置空，保留序号。 */
+  readonly forkedFromSessionId?: string
+  readonly forkedFromSeq?: number
+  readonly forkedFromTurnId?: string
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -51,6 +55,9 @@ export interface CreateSessionInput {
   readonly trialTeamId?: string
   readonly trialTeamDraftHash?: string
   readonly model?: ModelRef
+  readonly forkedFromSessionId?: string
+  readonly forkedFromSeq?: number
+  readonly forkedFromTurnId?: string
 }
 
 export interface ListSessionsOptions {

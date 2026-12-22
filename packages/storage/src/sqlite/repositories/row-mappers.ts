@@ -84,6 +84,9 @@ export interface SessionRow {
   model_provider_id: string | null
   model_id: string | null
   thinking_level: string | null
+  forked_from_session_id: string | null
+  forked_from_seq: number | null
+  forked_from_turn_id: string | null
   created_at: number
   updated_at: number
 }
@@ -467,6 +470,11 @@ export const toSession = (row: SessionRow): SessionRecord => ({
   ...(row.trial_draft_hash === null ? {} : { trialDraftHash: row.trial_draft_hash }),
   ...(row.trial_team_id === null ? {} : { trialTeamId: row.trial_team_id }),
   ...(row.trial_team_draft_hash === null ? {} : { trialTeamDraftHash: row.trial_team_draft_hash }),
+  ...(row.forked_from_session_id === null
+    ? {}
+    : { forkedFromSessionId: row.forked_from_session_id }),
+  ...(row.forked_from_seq === null ? {} : { forkedFromSeq: row.forked_from_seq }),
+  ...(row.forked_from_turn_id === null ? {} : { forkedFromTurnId: row.forked_from_turn_id }),
   ...(row.model_provider_id === null || row.model_id === null
     ? {}
     : { model: { providerId: row.model_provider_id, modelId: row.model_id } }),

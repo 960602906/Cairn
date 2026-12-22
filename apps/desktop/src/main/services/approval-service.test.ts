@@ -115,6 +115,33 @@ describe('createApprovalService', () => {
     expect(addRule).not.toHaveBeenCalled()
   })
 
+  it('attaches fallback classifier notes and skips undefined evaluations', async () => {
+    const { service } = setup()
+    const evaluate = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+      verdict: 'ask',
+      riskLevel: 'medium',
+      reason: 'fallback review',
+      latencyMs: 0,
+      fallback: true,
+    })
+    service.setClassifier?.({ evaluate })
+    const first = service.request('s1', 'r1', request('a1'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(service.pending({ sessionId: 's1' }).approvals[0]?.classifierNote).toBeUndefined()
+    service.resolve({ sessionId: 's1', approvalId: 'a1', decision: 'deny' })
+    await first
+
+    const second = service.request('s1', 'r1', request('a2'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(service.pending({ sessionId: 's1' }).approvals[0]?.classifierNote).toEqual({
+      riskLevel: 'medium',
+      reason: 'fallback review',
+      fallback: true,
+    })
+    service.resolve({ sessionId: 's1', approvalId: 'a2', decision: 'deny' })
+    await second
+  })
+
   it('keeps the approval pending when the rule cannot be saved', async () => {
     const { service, addRule } = setup()
     addRule.mockImplementationOnce(() => {

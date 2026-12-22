@@ -55,6 +55,7 @@ export function networkCapabilities(network: SandboxNetwork): readonly string[] 
     case 'none':
       return []
     case 'internet':
+    case 'allowlist':
       return ['S-1-15-3-1']
     case 'private':
       // 私网在 AppContainer 下还需要回环豁免；M5-00 未实现，因此只授予私网能力。

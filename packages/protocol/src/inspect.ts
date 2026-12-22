@@ -158,6 +158,14 @@ export const RunSnapshotMemory = z.object({
 })
 export type RunSnapshotMemory = z.infer<typeof RunSnapshotMemory>
 
+export const RunSnapshotMcpTools = z.object({
+  total: z.number().int().nonnegative(),
+  activated: z.number().int().nonnegative(),
+  lazy: z.boolean(),
+  savedTokens: z.number().int().nonnegative(),
+})
+export type RunSnapshotMcpTools = z.infer<typeof RunSnapshotMcpTools>
+
 export const RunSnapshot = z.object({
   snapshotId: Id,
   sessionId: Id,
@@ -174,6 +182,8 @@ export const RunSnapshot = z.object({
   skills: z.array(RunSnapshotSkill),
   /** 本 turn 注入的记忆（M10-04）；没有记忆时不出现。 */
   memory: RunSnapshotMemory.optional(),
+  /** 本轮 MCP 工具按需懒加载状态与估算节省 token（M15-02）；无 MCP 工具时不出现。 */
+  mcpTools: RunSnapshotMcpTools.optional(),
   tools: z.array(RunSnapshotTool),
   history: z.object({
     messages: z.number().int().nonnegative(),

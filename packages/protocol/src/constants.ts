@@ -10,6 +10,7 @@
 export const EventTypes = {
   // 会话
   SESSION_CREATED: 'session.created',
+  SESSION_FORKED: 'session.forked',
   SESSION_RENAMED: 'session.renamed',
   SESSION_MODEL_CHANGED: 'session.model.changed',
   SESSION_TEAM_CHANGED: 'session.team.changed',
@@ -54,6 +55,8 @@ export const EventTypes = {
   TOOL_CANCELLED: 'tool.cancelled',
   APPROVAL_REQUESTED: 'approval.requested',
   APPROVAL_RESOLVED: 'approval.resolved',
+  APPROVAL_CLASSIFIED: 'approval.classified',
+  SANDBOX_NETWORK_BLOCKED: 'sandbox.network.blocked',
 
   // 文件、检查点、产物与改动集
   FILE_CHANGED: 'file.changed',
@@ -292,6 +295,7 @@ export const StepStatuses = {
 export const PermissionModes = {
   READ_ONLY: 'read-only',
   ASK: 'ask',
+  SMART_AUTO: 'smart-auto',
   AUTO: 'auto',
   FULL_ACCESS: 'full-access',
 } as const

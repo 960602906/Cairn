@@ -19,6 +19,7 @@ import {
   RpcError,
   type RpcEndpoint,
   type RunAgentRef,
+  type RunSnapshotMcpTools,
   type RunSnapshotMemory,
   type SkillCatalogEntry,
 } from '@cairn/protocol'
@@ -222,6 +223,7 @@ export function createModelCallReporter(endpoint: HostEndpoint, onError: (error:
     call: ModelCallSnapshot,
     skills: readonly { name: string; description: string; pinned: boolean }[],
     memory?: RunSnapshotMemory,
+    mcpTools?: RunSnapshotMcpTools,
   ): void => {
     const snapshot = buildRunSnapshot({
       runId: call.runId,
@@ -232,8 +234,9 @@ export function createModelCallReporter(endpoint: HostEndpoint, onError: (error:
       ...(call.stepId ? { stepId: call.stepId } : {}),
       systemPrompt: call.systemPrompt,
       tools: call.tools,
-      skills,
+      skills: skills.map((s) => ({ name: s.name, description: s.description, pinned: s.pinned })),
       ...(memory === undefined ? {} : { memory }),
+      ...(mcpTools === undefined ? {} : { mcpTools }),
       history: call.messages,
       ...(call.compaction
         ? {

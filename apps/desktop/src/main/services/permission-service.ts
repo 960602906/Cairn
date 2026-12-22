@@ -8,12 +8,20 @@
  * 新增规则：审批时选择“始终允许”（M1-11b，`addRule`）；设置页手动添加、删除（M2-11，`addUserRule`、
  * `deleteRule`），设置页列出全局与各项目的规则（`listRules`）。调用方在增删之后通知运行中的宿主。
  */
-import { presetRules } from '@cairn/core'
+import {
+  DEFAULT_PERMISSION_GUARDS,
+  explainPermission,
+  inferToolCategory,
+  presetRules,
+  validateRuleAssertions,
+} from '@cairn/core'
 import {
   PermissionRule,
   RpcError,
+  type PermissionExplainResult,
   type PermissionMode,
   type PermissionRuleEntry,
+  type ToolCategory,
 } from '@cairn/protocol'
 import { StorageError, type Storage } from '@cairn/storage'
 
@@ -46,6 +54,15 @@ export interface PermissionService {
   addUserRule(rule: PermissionRule, projectId?: string): PermissionRuleEntry
   /** 删除一条保存的规则；不存在时报 `storage.not_found`。 */
   deleteRule(ruleId: string): void
+  /** 无副作用试运行一条测试调用并校验可选草稿规则的正反例断言（M15-03）。 */
+  testRule(params: {
+    readonly tool: string
+    readonly category?: ToolCategory | undefined
+    readonly target?: string | undefined
+    readonly mode?: PermissionMode | undefined
+    readonly projectId?: string | undefined
+    readonly draftRule?: PermissionRule | undefined
+  }): PermissionExplainResult
 }
 
 export function createPermissionService(options: PermissionServiceOptions): PermissionService {
@@ -135,6 +152,62 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
         throw new RpcError(PermissionServiceErrorCode.NotFound, { ruleId })
       }
       storage.permissionRules.delete(ruleId)
+    },
+
+    testRule(params) {
+      const effectiveMode = params.mode ?? options.mode()
+      const stored = storage.permissionRules.list(
+        params.projectId !== undefined ? { projectId: params.projectId } : undefined,
+      )
+      const baseRules = [...presetRules(effectiveMode), ...stored.map((r) => r.rule)]
+      const allRules =
+        params.draftRule !== undefined
+          ? [...baseRules.filter((r) => r.id !== params.draftRule!.id), params.draftRule]
+          : baseRules
+      const category = params.category ?? inferToolCategory(params.tool)
+      const trimmedTarget = params.target?.trim() ?? ''
+      const isCommand = category === 'execute'
+      const guards = effectiveMode === 'full-access' ? [] : DEFAULT_PERMISSION_GUARDS
+      const caseInsensitive = process.platform === 'win32'
+      const explained = explainPermission(
+        {
+          toolCallId: 'permission-test',
+          definition: {
+            name: params.tool,
+            category,
+            trust: 'builtin',
+            description: '',
+            inputSchema: { type: 'object', properties: {} },
+            source: { kind: 'builtin' },
+            execute: undefined as unknown as Parameters<
+              typeof explainPermission
+            >[0]['definition']['execute'],
+          },
+          input: isCommand
+            ? trimmedTarget
+              ? { command: trimmedTarget }
+              : {}
+            : trimmedTarget
+              ? { path: trimmedTarget }
+              : {},
+          targets:
+            trimmedTarget === ''
+              ? {}
+              : isCommand
+                ? { command: trimmedTarget }
+                : { paths: [trimmedTarget] },
+        },
+        allRules,
+        { guards, caseInsensitive },
+      )
+      if (params.draftRule?.assertions) {
+        const assertions = validateRuleAssertions(params.draftRule, baseRules, {
+          guards,
+          caseInsensitive,
+        })
+        return { ...explained, assertions }
+      }
+      return explained
     },
   }
 }

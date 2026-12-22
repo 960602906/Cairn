@@ -26,12 +26,25 @@ export type SandboxDefaultProfile = z.infer<typeof SandboxDefaultProfile>
  * 执行网络策略，实际是否隔离见 `SandboxExecution.networkIsolated`。Linux（Landlock + seccomp）
  * 只能区分“全部阻断”与“全部放行”，`private` 按不可用处理（ADR-0054）。
  */
-export const SandboxNetwork = z.enum(['none', 'internet', 'private'])
+export const SandboxNetwork = z.enum(['none', 'internet', 'private', 'allowlist'])
 export type SandboxNetwork = z.infer<typeof SandboxNetwork>
+
+/** 网络隔离实际强制级别（ADR-0071，M15-07）。 */
+export const SandboxNetworkEnforcement = z.enum([
+  'os-blocked',
+  'os-proxy-enforced',
+  'proxy-env-only',
+  'none',
+])
+export type SandboxNetworkEnforcement = z.infer<typeof SandboxNetworkEnforcement>
 
 export const SandboxPolicy = z.object({
   profile: SandboxProfile,
   network: SandboxNetwork,
+  /** `network: 'allowlist'` 时的白名单域名列表（精确域名或 `*.example.com`）。 */
+  allowedDomains: z.array(z.string().min(1).max(255)).max(100).optional(),
+  /** `network: 'allowlist'` 时主进程本地代理监听的回环端口（供 Seatbelt 强制约束）。 */
+  proxyPort: z.number().int().min(1).max(65_535).optional(),
 })
 export type SandboxPolicy = z.infer<typeof SandboxPolicy>
 
@@ -63,6 +76,8 @@ export const SandboxExecution = z.object({
    * Landlock + seccomp 隔离的是 IP 网络，Unix domain socket 不在范围内（ADR-0054）。
    */
   networkIsolated: z.boolean(),
+  /** 网络隔离实际强制级别（ADR-0071）。 */
+  networkEnforcement: SandboxNetworkEnforcement.optional(),
   /** 未使用沙箱或不可用的原因代码。 */
   reason: z.string().optional(),
 })

@@ -47,10 +47,12 @@ export function createSessionsStore(
       `INSERT INTO sessions
          (session_id, project_id, project_path, workspace_path, title, archived,
           kind, trial_agent_id, trial_draft_hash, trial_team_id, trial_team_draft_hash,
-          model_provider_id, model_id, created_at, updated_at)
+          model_provider_id, model_id, forked_from_session_id, forked_from_seq, forked_from_turn_id,
+          created_at, updated_at)
        VALUES (@sessionId, @projectId, @projectPath, @workspacePath, @title, 0,
           @kind, @trialAgentId, @trialDraftHash, @trialTeamId, @trialTeamDraftHash,
-          @modelProviderId, @modelId, @at, @at)`,
+          @modelProviderId, @modelId, @forkedFromSessionId, @forkedFromSeq, @forkedFromTurnId,
+          @at, @at)`,
     ),
     setSessionModel: db.prepare(
       `UPDATE sessions SET model_provider_id = @providerId, model_id = @modelId, updated_at = @at
@@ -139,6 +141,9 @@ export function createSessionsStore(
             trialDraftHash,
             trialTeamId,
             trialTeamDraftHash,
+            forkedFromSessionId,
+            forkedFromSeq,
+            forkedFromTurnId,
             ...rest
           } = input
           q.insertSession.run({
@@ -151,6 +156,9 @@ export function createSessionsStore(
             trialTeamDraftHash: trialTeamDraftHash ?? null,
             modelProviderId: model?.providerId ?? null,
             modelId: model?.modelId ?? null,
+            forkedFromSessionId: forkedFromSessionId ?? null,
+            forkedFromSeq: forkedFromSeq ?? null,
+            forkedFromTurnId: forkedFromTurnId ?? null,
             at: now(),
           })
           // 新会话没有事件：列表头是干净的空状态（M12-07）。
