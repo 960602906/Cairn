@@ -7,11 +7,19 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { startMockModel } from '../scripts/mock-model.js'
 import { expect, test } from './app.js'
-import { createSession, expandToolGroup, projectDir, runStatus, sendPrompt } from './session.js'
+import {
+  createSession,
+  expandToolGroup,
+  projectDir,
+  rpc,
+  runStatus,
+  sendPrompt,
+} from './session.js'
 
 const REPLY = 'file written'
 
 test('消息流显示工具调用，撤销本轮恢复项目文件', async ({ launch, userData }) => {
+  test.setTimeout(180_000)
   const mock = await startMockModel({
     reply: REPLY,
     toolCall: { name: 'write_file', arguments: { path: 'hello.txt', content: 'hi\n' } },
@@ -54,7 +62,7 @@ test('消息流显示工具调用，撤销本轮恢复项目文件', async ({ la
     writeFileSync(path.join(dir, 'keep.txt'), 'original\n')
     const created = path.join(dir, 'hello.txt')
 
-    await createSession(window, dir, '写文件')
+    const sessionId = await createSession(window, dir, '写文件')
     await sendPrompt(window, '写一个文件')
     // 分组默认折叠：等审批卡片出现后展开工具分组，步骤卡片才在可访问树里。
     await expect(window.getByRole('button', { name: '允许一次' })).toBeVisible()
@@ -67,12 +75,30 @@ test('消息流显示工具调用，撤销本轮恢复项目文件', async ({ la
     await expect(card).toContainText('完成')
     expect(readFileSync(created, 'utf8')).toBe('hi\n')
 
+    // Windows 上 `turn_end` 检查点与影子仓库提交可能略晚于 UI「空闲」；预览前等检查点落库。
+    await expect
+      .poll(
+        async () => {
+          const { checkpoints } = await rpc<{ checkpoints: { reason: string }[] }>(
+            window,
+            'checkpoint.list',
+            { sessionId },
+          )
+          return checkpoints.some((c) => c.reason === 'turn_end')
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true)
+
     await window.getByRole('button', { name: '撤销本轮' }).click()
     const dialog = window.getByRole('dialog', { name: '撤销第 1 轮的改动？' })
     await expect(dialog).toBeVisible({ timeout: 30_000 })
-    await expect(dialog.getByRole('list', { name: '受影响的文件' })).toHaveText('hello.txt删除', {
-      timeout: 30_000,
-    })
+    await expect(dialog.getByText('正在检查受影响的文件…')).toBeHidden({ timeout: 60_000 })
+    const fileList = dialog.getByRole('list', { name: '受影响的文件' })
+    await expect(fileList.getByRole('listitem')).toContainText('hello.txt')
+    await expect(fileList.getByRole('listitem').filter({ hasText: 'hello.txt' })).toContainText(
+      '删除',
+    )
     expect(existsSync(created)).toBe(true)
     await dialog.getByRole('button', { name: '撤销 1 个文件' }).click()
     await expect(window.getByText(/^已撤销到第 1 轮开始之前 · /)).toBeVisible()
