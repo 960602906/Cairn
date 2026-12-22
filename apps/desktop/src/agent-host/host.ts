@@ -184,16 +184,14 @@ export interface ToolEnvironment {
   readonly fileState?: SessionFileState
 }
 
-/** `host.init` 下发的命令沙箱配置（M5-04）：策略、能力与不可用时的行为。 */
+/** `host.init` 下发的命令沙箱配置（M5-04）。 */
 export interface HostSandboxConfig {
   readonly policy: SandboxPolicy
   readonly capability: SandboxCapability
   readonly unavailable: SandboxUnavailableBehavior
   readonly appContainerName?: string | undefined
-  /**
-   * 沙箱里的子进程起不来时调用（M5-04）：把沙箱标记为不可用，让权限守卫按设置拒绝或要求
-   * 审批后在沙箱外运行，而不是让每条命令都以 `0xC0000142` 失败。
-   */
+  readonly proxyEnv?: Readonly<Record<string, string>> | undefined
+  /** 沙箱子进程起不来时同步不可用状态（M5-04）。 */
   readonly onUnusable?: (() => void) | undefined
 }
 

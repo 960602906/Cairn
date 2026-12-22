@@ -1737,7 +1737,12 @@ describe('RunEngine：每轮开始的检查点（M1-12b）', () => {
       turnId: started.turnId,
       payload: { checkpointId: 'cp1', reason: 'turn_start' },
     })
-    expect(events.at(-1)?.type).toBe('turn.completed')
+    expect(create).toHaveBeenCalledWith('turn_end')
+    expect(events.at(-1)).toMatchObject({
+      type: 'checkpoint.created',
+      payload: { checkpointId: 'cp1', reason: 'turn_end' },
+    })
+    expect(events.at(-2)?.type).toBe('turn.completed')
   })
 
   it('检查点漏掉大文件、嵌套仓库或带警告时，事件透传这些字段（P1-6）', async () => {

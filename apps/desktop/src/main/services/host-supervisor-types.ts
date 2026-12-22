@@ -77,6 +77,7 @@ export interface HostSandboxInit {
   readonly capability: SandboxCapability
   readonly unavailable: SandboxUnavailableBehavior
   readonly appContainerName?: string
+  readonly proxyEnv?: Readonly<Record<string, string>>
 }
 
 /** 会话的检查点位置（M1-12b）：项目的影子仓库目录与会话的引用。 */

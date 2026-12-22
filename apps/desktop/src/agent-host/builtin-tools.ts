@@ -47,6 +47,7 @@ export interface BuiltinSandboxConfig {
   readonly capability: SandboxCapability
   readonly unavailable: SandboxUnavailableBehavior
   readonly appContainerName?: string | undefined
+  readonly proxyEnv?: Readonly<Record<string, string>> | undefined
   /**
    * 沙箱里的子进程起不来（`sandbox.child_start_failed`）时调用一次（M5-04）：
    * 宿主据此把“沙箱不可用”状态同步给权限守卫，后续命令按设置拒绝或经审批在沙箱外运行。
@@ -114,10 +115,17 @@ export function createBuiltinTools(
       runner = undefined
       sandbox?.onUnusable?.()
     }
+    const mergedExtraEnv =
+      artifactsDir || sandbox?.proxyEnv
+        ? {
+            ...(artifactsDir ? { [ARTIFACT_DIR_ENV]: artifactsDir } : {}),
+            ...(sandbox?.proxyEnv ?? {}),
+          }
+        : undefined
     registerExecuteTools(registry, {
       shell: selected,
       ...(options.getSecondaryRoots ? { writableRoots: options.getSecondaryRoots } : {}),
-      ...(artifactsDir ? { extraEnv: { [ARTIFACT_DIR_ENV]: artifactsDir } } : {}),
+      ...(mergedExtraEnv ? { extraEnv: mergedExtraEnv } : {}),
       // 降级后不再把执行器交给 run_command：命令以应用用户权限运行，卡片标注“未沙箱化”
       ...(executeSandbox ? { sandbox: () => (sandboxBroken ? undefined : executeSandbox) } : {}),
       ...(execution || policy

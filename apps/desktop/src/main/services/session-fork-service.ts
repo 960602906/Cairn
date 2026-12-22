@@ -15,6 +15,10 @@ import {
   type SessionForkLineage,
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
+import {
+  checkpointCommitFromEvent,
+  resolveForkWorktreeBaseCommit,
+} from './session-fork-base-commit.js'
 
 /** 不应迁移到新分叉会话的瞬时运行态事件（确保新会话起始状态严格为 idle）。 */
 const TRANSIENT_FORK_EVENT_TYPES = new Set<string>([
@@ -80,13 +84,7 @@ export function sanitizeForkEvents(
     cutoffTs = Math.max(cutoffTs, event.ts)
     if (event.turnId !== undefined) lastTurnId = event.turnId
     if (event.type === EventTypes.CHECKPOINT_CREATED) {
-      const payload = event.payload as { commit?: unknown; checkpointId?: unknown }
-      const commit =
-        typeof payload.commit === 'string' && payload.commit.length > 0
-          ? payload.commit
-          : typeof payload.checkpointId === 'string' && payload.checkpointId.length > 0
-            ? payload.checkpointId
-            : undefined
+      const commit = checkpointCommitFromEvent(event)
       if (commit !== undefined) baseCommit = commit
     }
     if (TRANSIENT_FORK_EVENT_TYPES.has(event.type)) continue
@@ -138,6 +136,7 @@ export function createSessionForkService(options: SessionForkServiceOptions): Se
       }
       const allEvents = options.storage.events.readAfter(input.sessionId, 0)
       const prefix = allEvents.filter((event) => event.seq <= input.upToSeq)
+      const worktreeBaseCommit = resolveForkWorktreeBaseCommit(prefix, allEvents, input.upToSeq)
       if (prefix.length === 0) {
         throw new RpcError('rpc.invalid_params', {
           reason: 'no_events_at_seq',
@@ -148,10 +147,10 @@ export function createSessionForkService(options: SessionForkServiceOptions): Se
       const newSessionId = newId()
       const finalTitle = input.title?.trim() || `${source.title || 'Session'} (Fork)`
 
-      // 先扫描一次前缀以确定 baseCommit（用于 Worktree 检出）
       const probe = sanitizeForkEvents(prefix, newSessionId, source.workspacePath, finalTitle)
+      const resolvedBase = worktreeBaseCommit ?? probe.baseCommit
 
-      let workspacePath = source.projectPath
+      let workspacePath = input.createWorktree === true ? source.projectPath : source.workspacePath
       let isWorktree = false
       if (input.createWorktree === true) {
         if (!options.createIsolatedWorkspace) {
@@ -161,7 +160,7 @@ export function createSessionForkService(options: SessionForkServiceOptions): Se
           sessionId: newSessionId,
           projectId: source.projectId,
           projectPath: source.projectPath,
-          ...(probe.baseCommit === undefined ? {} : { baseCommit: probe.baseCommit }),
+          ...(resolvedBase === undefined ? {} : { baseCommit: resolvedBase }),
         })
         workspacePath = created.workspacePath
         isWorktree = workspacePath !== source.projectPath
@@ -182,7 +181,7 @@ export function createSessionForkService(options: SessionForkServiceOptions): Se
           upToSeq: input.upToSeq,
           ...(sanitized.lastTurnId === undefined ? {} : { turnId: sanitized.lastTurnId }),
           worktree: isWorktree,
-          ...(sanitized.baseCommit === undefined ? {} : { baseCommit: sanitized.baseCommit }),
+          ...(resolvedBase === undefined ? {} : { baseCommit: resolvedBase }),
         },
       }
       const eventsToWrite: PersistedEvent[] = [...sanitized.events, forkEvent]
