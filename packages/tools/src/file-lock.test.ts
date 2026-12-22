@@ -55,9 +55,10 @@ describe('withFileLock', () => {
         order.push('second')
         return 'second'
       },
-      { root, pollMs: 5, timeoutMs: 500 },
+      // Windows CI can be slow to observe the released lock directory.
+      { root, pollMs: 5, timeoutMs: 5_000 },
     )
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(order).toEqual(['first-start'])
     release()
     await expect(first).resolves.toBe('first')
