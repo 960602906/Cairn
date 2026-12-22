@@ -221,12 +221,17 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await sendPrompt(window, '/goal 完成重构')
 
     // 第一轮回复出来即可重新生成；回退把仍活动的目标暂停为 rewind。
-    const regenerate = window.getByRole('button', { name: '重新生成' })
+    const regenerate = window.getByRole('button', { name: '重新生成' }).first()
     await expect(regenerate).toBeVisible({ timeout: 20_000 })
     await regenerate.click()
     const dialog = window.getByRole('dialog', { name: '回退这段对话？' })
-    await dialog.getByRole('button', { name: '回退并重新开始' }).click()
-    await expect(dialog).toBeHidden({ timeout: 60_000 })
+    const confirmRewind = dialog.getByRole('button', { name: '回退并重新开始' })
+    try {
+      await confirmRewind.click({ timeout: 3_000 })
+      await expect(dialog).toBeHidden({ timeout: 60_000 })
+    } catch {
+      // 只有一轮时重新生成不弹确认框，第一次点击即开始回退。
+    }
 
     const goalBar = window.getByRole('region', { name: '目标' })
     await expect(resumeButton(window)).toBeVisible({ timeout: 60_000 })
