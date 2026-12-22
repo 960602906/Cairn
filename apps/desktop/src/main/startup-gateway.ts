@@ -21,6 +21,10 @@ import { createSessionForkService } from './services/session-fork-service.js'
 import { createApprovalClassifierService } from './services/approval-classifier-service.js'
 import { createPluginBundleService } from './services/plugin-bundle-service.js'
 import { createChannelService } from './services/channel-service.js'
+import { createRemoteApprovalBroker } from './services/remote-approval-broker.js'
+import { sendTelegramNotification } from './services/telegram-channel.js'
+import { sendSlackNotification } from './services/slack-channel.js'
+import { sendFeishuNotification } from './services/feishu-channel.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -109,6 +113,21 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     storage,
     credentials,
     isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+    adapters: {
+      telegram: ({ channel, secret, payload }) =>
+        sendTelegramNotification({ channel, botToken: secret, payload }),
+      slack: ({ channel, secret, payload }) =>
+        sendSlackNotification({ channel, botToken: secret, payload }),
+      feishu: ({ channel, secret, payload }) =>
+        sendFeishuNotification({ channel, accessToken: secret, payload }),
+    },
+  })
+  const remoteBroker = createRemoteApprovalBroker({
+    storage,
+    approvals,
+    isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+    onAbortRun: (sessionId) => sessions.abort({ sessionId }),
+    onPauseGoal: (sessionId) => sessions.pauseGoal({ sessionId }),
   })
 
   const githubService = createGithubService({ storage, settings, credentials })
@@ -136,7 +155,14 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     ensureSessionWorkspace: worktreeWiring?.ensureSessionWorkspace,
     worktreeLifecycle,
     pluginBundles,
-    channels,
+    channels: {
+      list: () => channels.list(),
+      upsert: (params) => channels.upsert(params),
+      remove: (channelId) => channels.remove(channelId),
+      test: (channelId) => channels.test(channelId),
+      remoteStatus: () => remoteBroker.status(),
+      setRemotePaused: (paused) => remoteBroker.setPaused(paused),
+    },
     sessionFork,
     promptSuggestions,
     sideQuestions,

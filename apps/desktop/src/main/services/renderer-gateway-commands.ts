@@ -382,6 +382,10 @@ export interface ChannelCommands {
   ) => z.input<Requests['channels.upsert']['result']>
   readonly remove: (channelId: string) => z.input<Requests['channels.remove']['result']>
   readonly test: (channelId: string) => Promise<z.input<Requests['channels.test']['result']>>
+  readonly remoteStatus?: () => z.input<Requests['channels.remoteStatus']['result']>
+  readonly setRemotePaused?: (
+    paused: boolean,
+  ) => z.input<Requests['channels.setRemotePaused']['result']>
 }
 
 export function registerChannelHandlers(
@@ -396,6 +400,16 @@ export function registerChannelHandlers(
   endpoint.handle('channels.upsert', (params) => requireService().upsert(params))
   endpoint.handle('channels.remove', (params) => requireService().remove(params.channelId))
   endpoint.handle('channels.test', (params) => requireService().test(params.channelId))
+  endpoint.handle('channels.remoteStatus', () => {
+    const svc = requireService()
+    return svc.remoteStatus ? svc.remoteStatus() : { paused: false, activeTokens: 0 }
+  })
+  endpoint.handle('channels.setRemotePaused', (params) => {
+    const svc = requireService()
+    return svc.setRemotePaused
+      ? svc.setRemotePaused(params.paused)
+      : { paused: params.paused, activeTokens: 0 }
+  })
 }
 
 export type Timer = ReturnType<typeof setTimeout>

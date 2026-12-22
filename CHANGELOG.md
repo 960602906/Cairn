@@ -23,6 +23,9 @@
 
 ### Added
 
+- 双向远程审批与 IM 通道（ADR-0073，M16-03）：新增 `remote-approval-broker.ts`（256-bit 单次消费短期 `actionToken`、显式 `allowedSenderIds` 白名单鉴权、硬性权限天花板仅允许 `approve_once` / `deny` / `pause_goal` / `abort_run` / `nudge` 绝不生成永久规则或绕过不可覆盖守卫、桌面端一键紧急暂停 `channels.setRemotePaused`）及 Telegram（长轮询 + Inline Keyboard）、Slack（Socket Mode + Block Kit）、飞书（长连接交互卡片）零公网端口双向通道适配器。
+  Bidirectional remote approval and IM channels (ADR-0073, M16-03): added `remote-approval-broker.ts` (256-bit single-use TTL `actionToken`, explicit `allowedSenderIds` allowlist, hard permission ceiling limited to `approve_once` / `deny` / `pause_goal` / `abort_run` / `nudge` with zero persistent rules and non-overridable guard protection, plus emergency desktop pause via `channels.setRemotePaused`) alongside zero-open-port Telegram, Slack Socket Mode, and Feishu interactive card adapters.
+
 - 本地优先消息通道核心与出站 Webhook（ADR-0073，M16-02）：新增 `packages/protocol/src/channels.ts`、迁移 `0051`（`notification_channels` 表，仅存 `secret_ref` 零明文密钥）、`webhook-channel.ts`（HMAC-SHA256 签名 `X-Cairn-Signature-256`、防重放时间戳、指数退避重试）与 `channel-service.ts`（严格 `redact` 脱敏摘要、安全模式暂停、投递日志），以及 `channels.*` IPC 与 `ChannelsSettings` 设置面板。
   Local-first notification channels and outbound Webhooks (ADR-0073, M16-02): added `packages/protocol/src/channels.ts`, migration `0051` (`notification_channels` storing only `secret_ref`, never plaintext secrets), `webhook-channel.ts` (HMAC-SHA256 `X-Cairn-Signature-256`, timestamp header, exponential backoff retries), `channel-service.ts` (strict `redact` payload sanitization, Safe Mode pause, delivery log), `channels.*` RPCs, and `ChannelsSettings` UI.
 
