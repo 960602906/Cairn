@@ -206,6 +206,22 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
     })
   })
 
+  it('instructs the classifier to write reason in English when locale is en-US', async () => {
+    let capturedSystem = ''
+    const classifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto', { locale: 'en-US' }),
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'high', reason: 'Risky curl.' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('English')
+    expect(capturedSystem).not.toContain('Simplified Chinese')
+  })
+
   it('instructs the classifier to write reason in Simplified Chinese when locale is zh-CN', async () => {
     let capturedSystem = ''
     const classifier = createApprovalClassifierService({

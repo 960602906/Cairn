@@ -91,6 +91,26 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
     ).toBe('x'.repeat(40))
   })
 
+  it('ignores turn_end resolution when upToSeq is before turn.completed', () => {
+    const events = [
+      ev(
+        6,
+        EventTypes.CHECKPOINT_CREATED,
+        { checkpointId: 'a'.repeat(40), reason: 'turn_start' },
+        't1',
+      ),
+      ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
+      ev(
+        44,
+        EventTypes.CHECKPOINT_CREATED,
+        { commit: 'b'.repeat(40), reason: 'turn_end' },
+        't1',
+      ),
+    ]
+    const prefix = events.filter((e) => e.seq <= 42)
+    expect(resolveForkWorktreeBaseCommit(prefix, events, 42)).toBe('a'.repeat(40))
+  })
+
   it('stops at turn_started before a later turn_start checkpoint', () => {
     const events = [
       ev(
