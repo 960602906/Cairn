@@ -19,6 +19,7 @@ import { createWorkspaceTrustService } from './services/workspace-trust-service.
 import { createWorktreeLifecycleService } from './services/worktree-lifecycle-service.js'
 import { createSessionForkService } from './services/session-fork-service.js'
 import { createApprovalClassifierService } from './services/approval-classifier-service.js'
+import { createPluginBundleService } from './services/plugin-bundle-service.js'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -99,6 +100,10 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     isUnattended: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
   })
   approvals?.setClassifier?.(approvalClassifier)
+  const pluginBundles = createPluginBundleService({
+    storage,
+    isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+  })
 
   const githubService = createGithubService({ storage, settings, credentials })
   // 输入框提示建议：由界面在轮次结束后按需请求；网关关闭时停止。
@@ -124,6 +129,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     events,
     ensureSessionWorkspace: worktreeWiring?.ensureSessionWorkspace,
     worktreeLifecycle,
+    pluginBundles,
     sessionFork,
     promptSuggestions,
     sideQuestions,

@@ -27,8 +27,10 @@ import type { BackgroundCommand, BackgroundCommandOutput } from '@cairn/protocol
 import type { McpServerStore, McpToolPrefStore } from './mcp-types.js'
 import type { SessionMessageStore } from './session-message-types.js'
 import type { SessionStore } from './session-types.js'
+import type { PluginBundleStore } from './plugin-bundle-types.js'
 
 export * from './mcp-types.js'
+export * from './plugin-bundle-types.js'
 
 export const StorageErrorCode = {
   /** 记录不存在。 */
@@ -738,6 +740,8 @@ export interface Storage {
   readonly projectHookTrust: ProjectHookTrustStore
   /** 项目级 Worktree 生命周期脚本配置哈希信任（M15-04）。 */
   readonly projectWorktreeScriptTrust: ProjectWorktreeScriptTrustStore
+  /** 统一声明式插件包（ADR-0072，M16-01）。 */
+  readonly pluginBundles: PluginBundleStore
   readonly sessions: SessionStore
   /** 跨会话消息信箱（ADR-0067）。 */
   readonly messages: SessionMessageStore
