@@ -7,6 +7,9 @@
 
 ### Fixed
 
+- 修复工作空间列表中置顶项目的图钉被悬停时出现的「新建会话」按钮遮挡的问题：存在「新建会话」按钮时按两个右侧操作按钮预留宽度。
+  Fixed the pinned project pin badge in the workspace list being covered by the hover "new conversation" button: reserve room for both right-side action buttons when the new-conversation button is shown.
+
 - 修复改动列表与改动集审阅里「新文件 / 已删除」标记与长文件名重叠的问题：路径与标记放入可裁剪的弹性分组，长文件名在标记前截断。
   Fixed the new-file/deleted badge overlapping long file names in the change list and change-set review: the path and badge now share a shrinkable, clipped flex group.
 

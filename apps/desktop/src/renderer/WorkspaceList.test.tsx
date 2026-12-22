@@ -430,6 +430,25 @@ describe('WorkspaceList', () => {
     expect(onNewConversation).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1' }))
   })
 
+  it('reserves width for both row actions so the pinned badge is not covered', () => {
+    setup(
+      [
+        project({ isPinned: true }),
+        project({ projectId: 'archived', name: 'archived', archivedAt: 3 }),
+      ],
+      {
+        onNewConversation: vi.fn(),
+        showArchivedSessions: true,
+      },
+    )
+    const liveRow = screen.getByRole('button', { name: 'demo 的会话' })
+    expect(liveRow.parentElement?.className).toContain('pr-14')
+    expect(screen.getByLabelText('取消置顶')).toBeTruthy()
+
+    const archivedRow = screen.getByRole('button', { name: 'archived 的会话' })
+    expect(archivedRow.parentElement?.className).toContain('pr-7')
+  })
+
   it('selects the workspace for the composer when the row is clicked', async () => {
     const onSelectWorkspace = vi.fn()
     const { container } = setup([project()], {

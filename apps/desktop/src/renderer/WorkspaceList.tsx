@@ -112,6 +112,7 @@ function WorkspaceRow({
   }, [showAll])
   const archived = project.archivedAt !== undefined
   const pinned = project.isPinned === true
+  const showNewConversation = !archived && onNewConversation !== undefined
   // 与侧栏会话分组一致：当前活动会话不在前几条时自动展开，避免搜索/快捷键选中后看不到高亮行。
   const activeIndex = sessions.findIndex((session) => session.sessionId === activeSessionId)
   const expanded = showAll || (activeIndex >= 0 && activeIndex >= WORKSPACE_SESSION_PREVIEW)
@@ -169,7 +170,9 @@ function WorkspaceRow({
     <li className="group relative">
       <div
         className={cn(
-          'flex h-9 items-center rounded-item pr-7 pl-1 text-note text-fg2',
+          'flex h-9 items-center rounded-item pl-1 text-note text-fg2',
+          // 右侧有「新建会话」和「工作空间操作」两个悬浮按钮，预留两位宽度避免盖住置顶图标。
+          showNewConversation ? 'pr-14' : 'pr-7',
           archived ? 'opacity-65' : 'hover:bg-hover',
           selected && !archived && 'text-fg',
         )}
@@ -244,7 +247,7 @@ function WorkspaceRow({
         </div>
       )}
       <div className="absolute top-1.5 right-1 flex items-center gap-0.5">
-        {!archived && onNewConversation && (
+        {showNewConversation && (
           <button
             type="button"
             aria-label={t('workspace.newConversation')}
