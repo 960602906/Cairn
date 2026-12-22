@@ -162,9 +162,106 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     expect(() => service.setEnabled({ pluginId: 'missing', enabled: false })).toThrow(/not_found/)
     expect(() => service.remove({ pluginId: 'missing' })).not.toThrow()
 
-    // Disk removal degrades gracefully during list()
+    // Disk removal degrades gracefully during list() & activeBundles()
     rmSync(textDir, { recursive: true, force: true })
     const afterDelete = service.list()
     expect(afterDelete.plugins).toHaveLength(1)
+    expect(service.activeBundles()).toEqual([])
+  })
+
+  it('covers object-map hooks, servers mcp, unparseable json, .git/node_modules skip, limits, and sqlite repo errors', () => {
+    const dir = makeDir('cairn-plugin-map-')
+    mkdirSync(join(dir, '.git'), { recursive: true })
+    mkdirSync(join(dir, 'node_modules'), { recursive: true })
+    writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main')
+    writeFileSync(join(dir, 'node_modules', 'a.js'), 'export {}')
+    writeFileSync(
+      join(dir, 'hooks.json'),
+      JSON.stringify({
+        hooks: { postToolUse: [{ command: 'echo hi' }], ignored: 'not-array' },
+      }),
+    )
+    writeFileSync(join(dir, 'mcp.json'), JSON.stringify({ servers: { s1: { command: 'node' } } }))
+    writeFileSync(
+      join(dir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.map',
+        version: '1.0.0',
+        name: 'Map Kit',
+        contributes: {
+          skills: './missing-dir',
+          hooks: './hooks.json',
+          mcp: './mcp.json',
+        },
+      }),
+    )
+    const scanned = scanPluginDirectory(dir)
+    expect(scanned.capabilities.hookCommands).toEqual(['echo hi'])
+    expect(scanned.capabilities.mcpServers).toEqual(['s1'])
+    expect(scanned.capabilities.skills).toEqual([])
+
+    // Unparseable hooks.json & mcp.json fall back to sentinel strings
+    writeFileSync(join(dir, 'hooks.json'), '{bad')
+    writeFileSync(join(dir, 'mcp.json'), '{bad')
+    const broken = scanPluginDirectory(dir)
+    expect(broken.capabilities.hookCommands).toEqual(['(unparseable hooks.json)'])
+    expect(broken.capabilities.mcpServers).toEqual(['(unparseable mcp.json)'])
+
+    // File count limit (> 200 files)
+    const manyDir = makeDir('cairn-plugin-many-')
+    writeFileSync(
+      join(manyDir, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.many', version: '1.0.0', name: 'Many' }),
+    )
+    for (let i = 0; i < 201; i += 1) writeFileSync(join(manyDir, `f${i}.txt`), 'x')
+    expect(() => scanPluginDirectory(manyDir)).toThrow(/plugins\.limit_exceeded/)
+
+    // SQLite repository error & update branches
+    const dbDir = makeDir('cairn-plugin-repo-err-')
+    const storage = openSqliteStorage({ file: join(dbDir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+      const svc = createPluginBundleService({ storage })
+      // Re-install same plugin updates existing row
+      svc.install({ sourceType: 'local', sourceRef: dir })
+      svc.install({ sourceType: 'local', sourceRef: dir })
+      // setEnabledGlobal on existing & missing
+      storage.pluginBundles.setEnabledGlobal('acme.map', false)
+      storage.pluginBundles.setEnabledGlobal('acme.map', true)
+      expect(() => storage.pluginBundles.setEnabledGlobal('missing', false)).toThrow(/not_found/)
+      // setProjectOverride missing project / missing plugin
+      expect(() => storage.pluginBundles.setProjectOverride('no-proj', 'acme.map', false)).toThrow(
+        /not_found/,
+      )
+      expect(() => storage.pluginBundles.setProjectOverride('p1', 'no-plugin', false)).toThrow(
+        /not_found/,
+      )
+      // setTrust missing plugin
+      expect(() => storage.pluginBundles.setTrust('no-plugin', 'trusted', 'a'.repeat(64))).toThrow(
+        /not_found/,
+      )
+    } finally {
+      storage.close()
+    }
+
+    // Memory storage pluginBundles error & override branches
+    const mem = createMemoryStorage()
+    mem.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+    const memSvc = createPluginBundleService({ storage: mem })
+    memSvc.install({ sourceType: 'local', sourceRef: dir })
+    memSvc.install({ sourceType: 'local', sourceRef: dir })
+    mem.pluginBundles.setProjectOverride('p1', 'acme.map', false)
+    expect(mem.pluginBundles.getProjectOverrides('p1').get('acme.map')).toBe(false)
+    expect(() => mem.pluginBundles.setEnabledGlobal('missing', false)).toThrow(/not_found/)
+    expect(() => mem.pluginBundles.setProjectOverride('no-proj', 'acme.map', false)).toThrow(
+      /not_found/,
+    )
+    expect(() => mem.pluginBundles.setProjectOverride('p1', 'no-plugin', false)).toThrow(
+      /not_found/,
+    )
+    expect(() => mem.pluginBundles.setTrust('no-plugin', 'trusted', 'a'.repeat(64))).toThrow(
+      /not_found/,
+    )
   })
 })
