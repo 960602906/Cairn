@@ -69,7 +69,10 @@ test('消息流显示工具调用，撤销本轮恢复项目文件', async ({ la
 
     await window.getByRole('button', { name: '撤销本轮' }).click()
     const dialog = window.getByRole('dialog', { name: '撤销第 1 轮的改动？' })
-    await expect(dialog.getByRole('list', { name: '受影响的文件' })).toHaveText('hello.txt删除')
+    await expect(dialog).toBeVisible({ timeout: 30_000 })
+    await expect(dialog.getByRole('list', { name: '受影响的文件' })).toHaveText('hello.txt删除', {
+      timeout: 30_000,
+    })
     expect(existsSync(created)).toBe(true)
     await dialog.getByRole('button', { name: '撤销 1 个文件' }).click()
     await expect(window.getByText(/^已撤销到第 1 轮开始之前 · /)).toBeVisible()

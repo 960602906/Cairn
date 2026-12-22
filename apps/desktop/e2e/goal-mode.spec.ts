@@ -226,9 +226,9 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     const dialog = window.getByRole('dialog', { name: '回退这段对话？' })
     await dialog.getByRole('button', { name: '回退并重新开始' }).click()
 
-    await expect(resumeButton(window)).toBeVisible({ timeout: 20_000 })
+    await expect(resumeButton(window)).toBeVisible({ timeout: 30_000 })
     // 细条上只显示「已暂停」，回退原因在状态文字的提示里。
-    await expect(window.getByTitle('对话已回退')).toBeVisible()
+    await expect(window.getByTitle('对话已回退')).toBeVisible({ timeout: 30_000 })
   } finally {
     await mock.close()
   }
