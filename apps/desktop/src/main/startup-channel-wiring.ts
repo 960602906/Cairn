@@ -144,7 +144,7 @@ export function mapSessionEventToChannelAction(
           ? pendingTool.payload.name
           : 'tool'
       return {
-        eventType: 'approval.requested',
+        eventType: EventTypes.APPROVAL_REQUESTED,
         summary: `Approval required for ${name}`,
       }
     }
@@ -258,7 +258,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
       pending?.request.preview?.summary ??
       (toolName ? `Approval required for ${toolName}` : mapped.summary)
     const base: ChannelNotificationPayload = {
-      eventType: 'approval.requested',
+      eventType: EventTypes.APPROVAL_REQUESTED,
       sessionId,
       summary,
       ts: event.ts,
@@ -269,7 +269,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
     }
     const targets = channelsForEvent(
       options.storage,
-      'approval.requested',
+      EventTypes.APPROVAL_REQUESTED,
       meta.projectId,
     )
     await Promise.all(

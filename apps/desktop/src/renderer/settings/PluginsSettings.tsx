@@ -68,7 +68,6 @@ function CapabilityPill({ label, count }: { readonly label: string; readonly cou
 
 export function PluginsSettings({ api }: PluginsSettingsProps) {
   const { t } = useTranslation('settings')
-  const sessionId = useSessionStore((s) => s.activeSessionId)
   const activeSession = useSessionStore((s) =>
     s.activeSessionId === undefined
       ? undefined
@@ -393,7 +392,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                 type="url"
                 value={gitRepo}
                 onChange={(e) => setGitRepo(e.target.value)}
-                placeholder="https://github.com/org/repo.git"
+                placeholder={t('plugins.git.repoPlaceholder')}
                 aria-label={t('plugins.git.repoLabel')}
                 className={cn(inputClass, 'font-mono text-ui')}
               />
@@ -401,7 +400,7 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                 type="text"
                 value={gitRef}
                 onChange={(e) => setGitRef(e.target.value)}
-                placeholder="main / v1.0.0"
+                placeholder={t('plugins.git.refPlaceholder')}
                 aria-label={t('plugins.git.refLabel')}
                 className={cn(inputClass, 'font-mono text-ui')}
               />
@@ -595,7 +594,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-fg">{entry.name}</span>
-                        <span className="font-mono text-caption text-muted">v{entry.version}</span>
+                        <span className="font-mono text-caption text-muted">
+                          {t('plugins.version', { version: entry.version })}
+                        </span>
                         {executable && (
                           <span className="inline-flex items-center gap-1 text-caption text-warn" title={t('plugins.market.executableHint')}>
                             <Shield className="size-3" />

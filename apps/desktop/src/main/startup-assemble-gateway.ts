@@ -1,8 +1,6 @@
 /** 渲染进程网关、诊断与通道接线的装配（从 `startup.ts` 拆出）。 */
-/* eslint-disable @typescript-eslint/no-explicit-any -- 启动接线的依赖种类多 */
 import { shell } from 'electron'
 import type { ScheduledTaskRecord, ScheduledTaskRunRecord } from '@cairn/storage'
-import { collectDiagnosticsStorageStats } from './app-diagnostics.js'
 import { createStartupDiagnostics } from './startup-diagnostics.js'
 import type { StartupChannelWiringOptions } from './startup-channel-wiring.js'
 import { installStartupGatewayWithChannelWiring, type StartupGatewayDeps } from './startup-gateway.js'

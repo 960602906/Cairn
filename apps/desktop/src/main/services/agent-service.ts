@@ -50,7 +50,7 @@ export type { AgentCommands, AgentService, AgentServiceOptions } from './agent-s
 import { formatAgentMarkdown, parseAgentMarkdown } from './agent-markdown.js'
 import { createAgentProjectBridge } from './agent-project-bridge.js'
 import { isProjectAgentId, parseProjectAgentId } from './agent-project-loader.js'
-import { isPluginAgentId, parsePluginAgentId } from './plugin-bundle-contributions.js'
+import { isPluginAgentId } from './plugin-bundle-contributions.js'
 import { untrustedWorkspaceTrust } from './workspace-trust-service.js'
 import {
   agentDraftHash,

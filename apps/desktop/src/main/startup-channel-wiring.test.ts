@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  EventTypes,
-  type ChannelNotificationPayload,
-  type EventEnvelope,
-} from '@cairn/protocol'
+import { EventTypes, type EventEnvelope } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
 import { createSessionEventService } from './services/event-service.js'
 import { createApprovalService } from './services/approval-service.js'

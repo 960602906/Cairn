@@ -7,9 +7,6 @@ import { createSessionManager } from './services/session-manager.js'
 import type { SessionManagerOptions } from './services/session-manager-types.js'
 import type { GoalService } from './services/goal-service.js'
 import type { SettingsService } from './services/settings-service.js'
-import type { Storage } from '@cairn/storage'
-
-type Supervisor = Parameters<typeof createSessionManager>[0]['supervisor']
 
 export function createStartupSessionManager(
   options: {

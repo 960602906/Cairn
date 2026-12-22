@@ -14,7 +14,7 @@ import {
   validatePluginRelativePath,
   type ScopedRuleEntry,
 } from '@cairn/core'
-import type { HookConfig } from '@cairn/protocol'
+import type { HookConfig, PromptMode } from '@cairn/protocol'
 import type { McpServerSpec } from '@cairn/mcp'
 import type { SkillPackage } from '@cairn/skills'
 import { parseAgentMarkdown } from './agent-markdown.js'
@@ -65,7 +65,7 @@ export interface PluginSlashLocated {
   readonly name: string
   readonly description: string
   readonly argumentHint?: string
-  readonly mode?: import('@cairn/protocol').PromptMode
+  readonly mode?: PromptMode
   readonly body: string
   readonly pluginId: string
 }
