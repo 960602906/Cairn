@@ -231,7 +231,7 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
     const base = makeSettings('smart-auto')
     const classifier = createApprovalClassifierService({
       settings: {
-        get: () => ({ ...base.get(), locale: 'zh-TW' } as unknown as Settings),
+        get: () => ({ ...base.get(), locale: 'zh-TW' }) as unknown as Settings,
         permissionMode: base.permissionMode,
       },
       callClassifier: async (input) => {
