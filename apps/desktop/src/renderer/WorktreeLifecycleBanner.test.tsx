@@ -17,7 +17,7 @@ const HASH = 'a'.repeat(64)
 describe('WorktreeLifecycleBanner (M15-04)', () => {
   it('renders untrusted review banner, trusts & retries, and reacts to live lifecycle events', async () => {
     const listeners = new Set<(state: WorktreeLifecycleState) => void>()
-    const request = vi.fn(async (method: string) => {
+    const request = vi.fn(async (method: string): Promise<unknown> => {
       if (method === 'worktree.script.status') {
         return {
           safeMode: false,
