@@ -83,5 +83,32 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
     expect(
       checkpointCommitFromEvent(ev(1, EventTypes.CHECKPOINT_CREATED, { commit: 'deadbeef' })),
     ).toBe('deadbeef')
+    expect(checkpointCommitFromEvent(ev(1, EventTypes.CHECKPOINT_CREATED, {}))).toBeUndefined()
+    expect(
+      checkpointCommitFromEvent(
+        ev(1, EventTypes.CHECKPOINT_CREATED, { checkpointId: 'x'.repeat(40) }),
+      ),
+    ).toBe('x'.repeat(40))
+  })
+
+  it('stops at turn_started before a later turn_start checkpoint', () => {
+    const events = [
+      ev(
+        6,
+        EventTypes.CHECKPOINT_CREATED,
+        { checkpointId: 'a'.repeat(40), reason: 'turn_start' },
+        't1',
+      ),
+      ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
+      ev(45, EventTypes.TURN_STARTED, {}, 't2'),
+      ev(
+        47,
+        EventTypes.CHECKPOINT_CREATED,
+        { checkpointId: 'c'.repeat(40), reason: 'turn_start' },
+        't2',
+      ),
+    ]
+    const prefix = events.filter((e) => e.seq <= 43)
+    expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe('a'.repeat(40))
   })
 })
