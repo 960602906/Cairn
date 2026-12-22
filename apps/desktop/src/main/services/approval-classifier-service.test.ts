@@ -208,8 +208,13 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
 
   it('defaults classifier reason language to Simplified Chinese when locale is omitted', async () => {
     let capturedSystem = ''
+    const value = {
+      providers: [],
+      defaultModel: MODEL,
+      permissionMode: 'smart-auto' as const,
+    } as unknown as Settings
     const classifier = createApprovalClassifierService({
-      settings: makeSettings('smart-auto', { locale: undefined }),
+      settings: { get: () => value, permissionMode: () => 'smart-auto' },
       callClassifier: async (input) => {
         capturedSystem = input.systemPrompt
         return {
