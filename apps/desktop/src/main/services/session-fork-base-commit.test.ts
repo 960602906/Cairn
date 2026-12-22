@@ -24,6 +24,9 @@ function ev(
 }
 
 describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
+  it('returns undefined when the fork prefix has no checkpoints', () => {
+    expect(resolveForkWorktreeBaseCommit([], [], 1)).toBeUndefined()
+  })
   it('uses turn_end in prefix when it is included in the fork range', () => {
     const events = [
       ev(

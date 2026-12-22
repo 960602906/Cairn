@@ -118,6 +118,27 @@ describe('createSandboxService', () => {
     await service.shutdown()
   })
 
+  it('exposes proxyPort on policy() after the allowlist proxy starts', async () => {
+    const fakeProxy = {
+      port: 18_004,
+      token: 't',
+      env: () => ({ HTTP_PROXY: 'http://127.0.0.1:18004' }),
+      close: async () => undefined,
+    }
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: ['example.com'],
+      },
+      startProxy: vi.fn(async () => fakeProxy),
+    })
+    expect(service.policy().proxyPort).toBeUndefined()
+    await service.forCommands({ sessionId: 's1', runId: 'r1' })
+    expect(service.policy().proxyPort).toBe(18_004)
+    await service.shutdown()
+  })
+
   it('reuses the same allowlist proxy across repeated forCommands calls', async () => {
     const fakeProxy = {
       port: 18_002,
