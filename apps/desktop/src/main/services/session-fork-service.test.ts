@@ -5,7 +5,7 @@ import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createSessionForkService } from './session-fork-service.js'
+import { createSessionForkService, sanitizeForkEvents } from './session-fork-service.js'
 
 function ev(
   sessionId: string,
@@ -275,5 +275,103 @@ describe('session-fork-service (M15-05)', () => {
     expect(res2.title).toBe('Session (Fork)')
     expect(res2.worktree).toBe(false)
     expect(createIso).toHaveBeenCalledWith(expect.objectContaining({ baseCommit: 'deadbeef' }))
+  })
+
+  it('sanitizes commit/checkpoint fallbacks, transient-only prefixes, title fallback, and unpinned memories', async () => {
+    const sanitized = sanitizeForkEvents(
+      [
+        ev(
+          's-parent',
+          1,
+          10,
+          EventTypes.CHECKPOINT_CREATED,
+          { commit: 'commit-1', checkpointId: '' },
+          't1',
+        ),
+        ev(
+          's-parent',
+          2,
+          20,
+          EventTypes.CHECKPOINT_CREATED,
+          { commit: '', checkpointId: 'ckpt-2' },
+          't2',
+        ),
+        ev('s-parent', 3, 30, EventTypes.CHECKPOINT_CREATED, { commit: 42, checkpointId: '' }),
+        ev('s-parent', 4, 40, EventTypes.CHECKPOINT_CREATED, {}),
+      ],
+      'child',
+      '/wt',
+      'Child',
+    )
+    expect(sanitized.baseCommit).toBe('ckpt-2')
+    expect(sanitized.lastTurnId).toBe('t2')
+    expect(
+      sanitizeForkEvents(
+        [ev('s-parent', 1, 50, EventTypes.CHECKPOINT_CREATED, {})],
+        'child',
+        '/wt',
+        'Child',
+      ).baseCommit,
+    ).toBeUndefined()
+
+    const storage = createMemoryStorage({ now: () => 10 })
+    storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+    storage.sessions.create({
+      sessionId: 's-transient',
+      projectId: 'p1',
+      workspacePath: '/repo',
+      title: '',
+    })
+    storage.memories.create({
+      memoryId: 'm-unpinned',
+      scope: 'session',
+      sessionId: 's-transient',
+      content: 'unpinned note',
+      source: 'user',
+    })
+    storage.events.append([
+      ev('s-transient', 1, 0, EventTypes.RUN_STATE_CHANGED, { from: 'idle', to: 'thinking' }),
+    ])
+
+    let idSeq = 0
+    const createIsolatedWorkspace = vi.fn(async () => ({ workspacePath: '/worktrees/fresh' }))
+    const service = createSessionForkService({
+      storage,
+      createIsolatedWorkspace,
+      newId: () => `gen-${++idSeq}`,
+    })
+    const forked = await service.fork({
+      sessionId: 's-transient',
+      upToSeq: 1,
+      createWorktree: true,
+      title: '   ',
+    })
+    expect(forked).toEqual({
+      sessionId: 'gen-1',
+      title: 'Session (Fork)',
+      worktree: true,
+      forkedFrom: {
+        sessionId: 's-transient',
+        title: '',
+        seq: 1,
+      },
+    })
+    expect(createIsolatedWorkspace).toHaveBeenCalledWith({
+      sessionId: 'gen-1',
+      projectId: 'p1',
+      projectPath: '/repo',
+    })
+    const childEvents = storage.events.readAfter('gen-1', 0)
+    expect(childEvents).toHaveLength(1)
+    expect(childEvents[0]).toMatchObject({
+      type: EventTypes.SESSION_FORKED,
+      runId: 'gen-1',
+      payload: { sourceSessionId: 's-transient', upToSeq: 1, worktree: true },
+    })
+    const childMemories = storage.memories
+      .list({ sessionId: 'gen-1' })
+      .filter((m) => m.scope === 'session')
+    expect(childMemories).toHaveLength(1)
+    expect(childMemories[0]).toMatchObject({ content: 'unpinned note', pinned: false })
   })
 })

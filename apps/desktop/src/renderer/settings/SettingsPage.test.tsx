@@ -428,6 +428,30 @@ describe('SettingsPage', () => {
     expect(updates).toContainEqual({ sandboxUnavailable: 'ask' })
   })
 
+  it('edits the sandbox allowlist presets and domains', async () => {
+    const { updates } = setup({ sandboxNetwork: 'allowlist' })
+    await openPermissions()
+
+    const textarea = await screen.findByLabelText('允许访问的域名')
+    expect((textarea as HTMLTextAreaElement).value).toBe('')
+
+    const npmPreset = screen.getByRole('button', { name: 'npm' })
+    await userEvent.click(npmPreset)
+    expect(updates).toContainEqual({
+      sandboxAllowedDomains: ['registry.npmjs.org', '*.npmjs.org'],
+    })
+
+    await userEvent.click(npmPreset)
+    expect(updates).toContainEqual({ sandboxAllowedDomains: [] })
+
+    fireEvent.change(screen.getByLabelText('允许访问的域名'), {
+      target: { value: '  example.com  \r\n\r\n  *.example.org\n' },
+    })
+    expect(updates).toContainEqual({
+      sandboxAllowedDomains: ['example.com', '*.example.org'],
+    })
+  })
+
   it('shows the probed sandbox capability without claiming network isolation', async () => {
     setup()
     await openPermissions()

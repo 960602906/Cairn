@@ -2,11 +2,15 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { I18nextProvider } from 'react-i18next'
+import { createStore } from 'zustand/vanilla'
 import { createI18n } from '@cairn/i18n'
 import { RpcError, type EventEnvelope, type PendingApproval } from '@cairn/protocol'
 import type { MainApi } from './api.js'
+import { ApprovalList } from './ApprovalCard.js'
 import { App } from './App.js'
 import { createSessionStore } from './session-store.js'
+import { SessionStoreProvider } from './store-context.js'
 
 afterEach(cleanup)
 
@@ -645,5 +649,40 @@ describe('ApprovalList', () => {
     expect(screen.queryByRole('article')).toBeNull()
     notify('s1')
     expect(await screen.findByRole('article')).toBeTruthy()
+  })
+
+  it('renders classifier notes and summaries for approvals with undefined input', async () => {
+    const { open } = setup([
+      approval('a1', {
+        input: undefined,
+        preview: { summary: '仅摘要预览' },
+        classifierNote: { riskLevel: 'medium', reason: '不确定，请人工确认' },
+      }),
+    ])
+    await open()
+    const article = await screen.findByRole('article', { name: '需要审批：run_command' })
+    expect(within(article).getByTestId('approval-classifier-note').textContent).toContain(
+      '不确定，请人工确认',
+    )
+    expect(within(article).getByText('仅摘要预览')).toBeTruthy()
+  })
+
+  it('renders nothing when the active session or approvals are missing', () => {
+    const store = createStore(() => ({
+      activeSessionId: undefined as string | undefined,
+      approvals: {} as Record<string, PendingApproval[]>,
+    }))
+    const { container } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store as never}>
+          <ApprovalList />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(container.querySelector('section')).toBeNull()
+    act(() => {
+      store.setState({ activeSessionId: 's1' })
+    })
+    expect(container.querySelector('section')).toBeNull()
   })
 })

@@ -4,11 +4,33 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorktreeLifecycleState } from '@cairn/protocol'
-import type { ShellInfo } from '@cairn/shell'
+import type * as ShellModule from '@cairn/shell'
 import { createMemoryStorage } from '@cairn/storage'
 import { copyWorktreeFiles, createWorktreeLifecycleService } from './worktree-lifecycle-service.js'
 
-const FAKE_SHELL: ShellInfo = {
+const shellMocks = vi.hoisted(() => ({
+  selectShell: vi.fn(async () => ({ kind: 'sh', exe: '/bin/sh' })),
+  runCommand: vi.fn(async () => ({
+    exitCode: 0,
+    signal: null,
+    stdout: 'default-ok',
+    stderr: '',
+    timedOut: false,
+    aborted: false,
+    durationMs: 1,
+  })),
+}))
+
+vi.mock('@cairn/shell', async (importOriginal) => {
+  const actual = await importOriginal<typeof ShellModule>()
+  return {
+    ...actual,
+    selectShell: shellMocks.selectShell,
+    runCommand: shellMocks.runCommand,
+  }
+})
+
+const FAKE_SHELL: ShellModule.ShellInfo = {
   kind: 'sh',
   exe: '/bin/sh',
 }
@@ -342,5 +364,224 @@ describe('worktree-lifecycle-service (M15-04)', () => {
       worktreePath: worktree,
     })
     await service.runTeardown({ projectId: 'p1', projectPath: project, worktreePath: worktree })
+  })
+
+  it('covers schema root errors, unreadable config, default shell/exec, and failure/teardown branches', async () => {
+    const project = makeDir('cairn-wt-branch-')
+    const worktree = makeDir('cairn-wt-branch-dst-')
+    const storage = createMemoryStorage()
+    storage.projects.create({ projectId: 'p1', name: 'P1', path: project })
+    storage.sessions.create({
+      sessionId: 's1',
+      projectId: 'p1',
+      title: 'S1',
+      workspacePath: worktree,
+    })
+    mkdirSync(join(project, '.cairn'), { recursive: true })
+    const configPath = join(project, '.cairn', 'worktree.json')
+    const writeConfig = (text: string): string => {
+      writeFileSync(configPath, text)
+      return sha256Of(text)
+    }
+
+    const runImpl = vi.fn(
+      async (
+        _shell: ShellModule.ShellInfo,
+        _command: string,
+        _options: unknown,
+      ): Promise<{
+        exitCode: number | null
+        signal: NodeJS.Signals | null
+        stdout: string
+        stderr: string
+        timedOut: boolean
+        aborted: boolean
+        durationMs: number
+      }> => ({
+        exitCode: 0,
+        signal: null,
+        stdout: 'ok',
+        stderr: '',
+        timedOut: false,
+        aborted: false,
+        durationMs: 1,
+      }),
+    )
+    const states: WorktreeLifecycleState[] = []
+    const service = createWorktreeLifecycleService({
+      storage,
+      onStateChange: (state) => states.push(state),
+      selectShellImpl: async () => FAKE_SHELL,
+      runCommandImpl: runImpl as never,
+    })
+
+    // Root-level schema issue uses the "root" path prefix
+    writeConfig('null')
+    expect(service.getStatus({ projectId: 'p1' }).parseError).toMatch(/^root:/)
+
+    // Config path is a directory -> readFileSync fails, parseError without sha256
+    const dirProject = makeDir('cairn-wt-dir-')
+    mkdirSync(join(dirProject, '.cairn', 'worktree.json'), { recursive: true })
+    storage.projects.create({ projectId: 'p2', name: 'P2', path: dirProject })
+    const unreadable = await service.onWorktreeCreated({
+      sessionId: 's2',
+      projectId: 'p2',
+      projectPath: dirProject,
+      worktreePath: worktree,
+    })
+    expect(unreadable.stage).toBe('failed')
+    expect(unreadable.error).toBeTruthy()
+    expect(unreadable.sha256).toBeUndefined()
+
+    // No trust store and no isProjectTrusted -> trusted; empty config is ready without copies
+    const bareStorage = { projects: storage.projects, sessions: storage.sessions }
+    const bareService = createWorktreeLifecycleService({
+      storage: bareStorage,
+      isProjectTrusted: () => true,
+    })
+    writeConfig(JSON.stringify({ version: 1 }))
+    expect(bareService.getStatus({ projectId: 'p1' }).trustStatus).toBe('trusted')
+    const emptyReady = await bareService.onWorktreeCreated({
+      sessionId: 's1',
+      projectId: 'p1',
+      projectPath: project,
+      worktreePath: worktree,
+    })
+    expect(emptyReady.stage).toBe('ready')
+    expect(emptyReady.copiedFiles).toBeUndefined()
+
+    // Default selectShell / runCommand implementations
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(JSON.stringify({ version: 1, setupCommand: 'echo default' })),
+    })
+    shellMocks.selectShell.mockClear()
+    shellMocks.runCommand.mockClear()
+    const defaultService = createWorktreeLifecycleService({ storage })
+    const defaultReady = await defaultService.onWorktreeCreated({
+      sessionId: 's1',
+      projectId: 'p1',
+      projectPath: project,
+      worktreePath: worktree,
+    })
+    expect(defaultReady).toMatchObject({ stage: 'ready', output: 'default-ok' })
+    expect(shellMocks.selectShell).toHaveBeenCalledWith({ preference: 'auto' })
+    expect(shellMocks.runCommand).toHaveBeenCalledTimes(1)
+
+    // Failed setup after copying files reports copiedFiles
+    writeFileSync(join(project, '.env.local'), 'A=1\n')
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(
+        JSON.stringify({ version: 1, copyFiles: ['.env.local'], setupCommand: 'false' }),
+      ),
+    })
+    runImpl.mockResolvedValueOnce({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: 'failed',
+      timedOut: false,
+      aborted: false,
+      durationMs: 1,
+    })
+    const copiedFailure = await service.retry('s1')
+    expect(copiedFailure).toMatchObject({
+      stage: 'failed',
+      copiedFiles: ['.env.local'],
+      error: expect.stringContaining('exited with code 1'),
+    })
+
+    // Missing exit code reports "unknown"
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(JSON.stringify({ version: 1, setupCommand: 'noop' })),
+    })
+    runImpl.mockResolvedValueOnce({
+      exitCode: null,
+      signal: null,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      aborted: false,
+      durationMs: 1,
+    })
+    const unknownExit = await service.retry('s1')
+    expect(unknownExit.stage).toBe('failed')
+    expect(unknownExit.error).toContain('exited with code unknown')
+
+    // Successful setup with no output omits the output field
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(JSON.stringify({ version: 1, setupCommand: 'true' })),
+    })
+    runImpl.mockResolvedValueOnce({
+      exitCode: 0,
+      signal: null,
+      stdout: '   ',
+      stderr: '',
+      timedOut: false,
+      aborted: false,
+      durationMs: 1,
+    })
+    const silentReady = await service.retry('s1')
+    expect(silentReady.stage).toBe('ready')
+    expect(silentReady.output).toBeUndefined()
+
+    // non-Error thrown by command execution keeps already copied files in catch
+    writeFileSync(join(project, 'ok-copy.txt'), 'ok')
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(
+        JSON.stringify({ version: 1, copyFiles: ['ok-copy.txt'], setupCommand: 'boom' }),
+      ),
+    })
+    runImpl.mockRejectedValueOnce('plain failure')
+    const stringError = await service.retry('s1')
+    expect(stringError).toMatchObject({
+      stage: 'failed',
+      copiedFiles: ['ok-copy.txt'],
+      error: 'plain failure',
+    })
+
+    // Teardown guard when untrusted
+    writeConfig(JSON.stringify({ version: 1, teardownCommand: 'echo td' }))
+    const untrustedService = createWorktreeLifecycleService({
+      storage: bareStorage,
+      isProjectTrusted: () => false,
+      selectShellImpl: async () => FAKE_SHELL,
+      runCommandImpl: runImpl as never,
+    })
+    runImpl.mockClear()
+    await untrustedService.runTeardown({
+      projectId: 'p1',
+      projectPath: project,
+      worktreePath: worktree,
+    })
+    expect(runImpl).not.toHaveBeenCalled()
+
+    // Teardown without isProjectTrusted defaults trusted and uses default timeout
+    service.trust({
+      projectId: 'p1',
+      sha256: writeConfig(JSON.stringify({ version: 1, teardownCommand: 'echo td' })),
+    })
+    runImpl.mockClear()
+    runImpl.mockResolvedValueOnce({
+      exitCode: 0,
+      signal: null,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      aborted: false,
+      durationMs: 1,
+    })
+    await service.runTeardown({
+      projectId: 'p1',
+      projectPath: project,
+      worktreePath: worktree,
+    })
+    expect(runImpl).toHaveBeenCalledTimes(1)
+    expect(runImpl.mock.calls[0]?.[2]).toMatchObject({ timeoutMs: 15_000 })
+    expect(states.length).toBeGreaterThan(0)
   })
 })

@@ -120,4 +120,22 @@ describe('PermissionRuleTester & permissions-model assertions (M15-03)', () => {
       shouldNotMatch: ['git push --force'],
     })
   })
+
+  it('submits global-scope tests without a project filter', async () => {
+    const request = vi.fn(async () => ({
+      finalDecision: 'allow',
+      winningSource: 'rule',
+      matchedRules: [],
+    }))
+    renderTester({ request } as unknown as MainApi)
+    fireEvent.change(screen.getByLabelText('命令或路径'), { target: { value: 'git status' } })
+    fireEvent.submit(screen.getByRole('button', { name: '测试判定' }).closest('form')!)
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('permissions.test', {
+        tool: 'run_command',
+        target: 'git status',
+        mode: 'ask',
+      })
+    })
+  })
 })

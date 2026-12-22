@@ -4,6 +4,8 @@ import {
   EVENT_SCHEMA_VERSION,
   EventTypes,
   type HostApprovalRequest,
+  type HostModelConfig,
+  type ModelRef,
   type PersistedEvent,
   type PermissionMode,
   type Settings,
@@ -14,6 +16,16 @@ import {
   createApprovalClassifierService,
   parseClassifierJson,
 } from './approval-classifier-service.js'
+
+const runtimeComplete = vi.hoisted(() =>
+  vi.fn(async () => ({
+    ok: true as const,
+    text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: 'manual' }),
+    usage: { inputTokens: 1, outputTokens: 1 },
+  })),
+)
+
+vi.mock('@cairn/runtime-pi', () => ({ complete: runtimeComplete }))
 
 const MODEL = { providerId: 'openai', modelId: 'gpt-4o-mini' }
 
@@ -357,5 +369,236 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
       verdict: 'ask',
       fallback: true,
     })
+  })
+
+  it('audits fallback decisions without a model and extracts untrusted tool calls and missing parts', async () => {
+    const published: PersistedEvent[] = []
+    const events = {
+      publish: (batch: PersistedEvent[]) => {
+        published.push(...batch)
+        return []
+      },
+      readAfter: () => [],
+    }
+
+    const safeClassifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto'),
+      events,
+      isSafeMode: () => true,
+      callClassifier: vi.fn(),
+    })
+    expect(await safeClassifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+    const audit = published.find((event) => event.type === EventTypes.APPROVAL_CLASSIFIED)
+    expect(audit?.payload).toMatchObject({ verdict: 'ask', fallback: true })
+    expect((audit?.payload as { model?: unknown }).model).toBeUndefined()
+
+    const prompts: string[] = []
+    const extractionEvents = {
+      publish: vi.fn(() => []),
+      readAfter: () =>
+        [
+          {
+            v: EVENT_SCHEMA_VERSION,
+            sessionId: 's1',
+            runId: 'r1',
+            ts: 100,
+            seq: 1,
+            type: EventTypes.MESSAGE_USER,
+            payload: { messageId: 'm1' },
+          },
+          {
+            v: EVENT_SCHEMA_VERSION,
+            sessionId: 's1',
+            runId: 'r1',
+            ts: 110,
+            seq: 2,
+            type: EventTypes.TOOL_REQUESTED,
+            payload: {},
+          },
+          {
+            v: EVENT_SCHEMA_VERSION,
+            sessionId: 's1',
+            runId: 'r1',
+            ts: 120,
+            seq: 3,
+            type: EventTypes.TOOL_REQUESTED,
+            payload: { name: 'web_search' },
+          },
+          {
+            v: EVENT_SCHEMA_VERSION,
+            sessionId: 's1',
+            runId: 'r1',
+            ts: 130,
+            seq: 4,
+            type: EventTypes.TOOL_REQUESTED,
+            payload: { name: 'mcp__github__search' },
+          },
+          {
+            v: EVENT_SCHEMA_VERSION,
+            sessionId: 's1',
+            runId: 'r1',
+            ts: 140,
+            seq: 5,
+            type: EventTypes.TOOL_REQUESTED,
+            payload: { name: 'run_command' },
+          },
+        ] as PersistedEvent[],
+    }
+    const extractionClassifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto'),
+      events: extractionEvents,
+      callClassifier: async (input) => {
+        prompts.push(input.userPrompt)
+        return { text: JSON.stringify({ verdict: 'ask', riskLevel: 'medium', reason: 'check' }) }
+      },
+    })
+    expect(await extractionClassifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      riskLevel: 'medium',
+    })
+    expect(prompts[0]).toContain('"touchedUntrustedSource":true')
+    expect(prompts[0]).toContain('(unknown)')
+  })
+
+  it('uses default completion with auxiliary model resolution and fails closed when credentials or calls fail', async () => {
+    const config: HostModelConfig = {
+      kind: 'openai',
+      baseUrl: 'http://127.0.0.1/v1',
+      profile: {
+        id: 'gpt-4o-mini',
+        contextWindow: 8_000,
+        maxOutputTokens: 1_000,
+        supportsTools: true,
+        supportsParallelToolCalls: false,
+        supportsReasoning: false,
+      },
+    }
+    const base = makeSettings('smart-auto')
+    const auxSettings = (overrides: {
+      hostModelConfig?: (model: ModelRef) => HostModelConfig | undefined
+      credentialRef?: (model: ModelRef) => string | undefined
+    }) => ({
+      get: base.get,
+      permissionMode: base.permissionMode,
+      ...(overrides.hostModelConfig ? { hostModelConfig: overrides.hostModelConfig } : {}),
+      ...(overrides.credentialRef ? { credentialRef: overrides.credentialRef } : {}),
+    })
+    const credentials = { resolve: vi.fn(async () => ({ apiKey: 'sk-test' })) }
+
+    const missing = [
+      {
+        settings: auxSettings({}),
+        credentials: undefined,
+      },
+      {
+        settings: auxSettings({ credentialRef: () => 'local' }),
+        credentials,
+      },
+      {
+        settings: auxSettings({ hostModelConfig: () => config }),
+        credentials,
+      },
+      {
+        settings: auxSettings({ hostModelConfig: () => undefined, credentialRef: () => 'local' }),
+        credentials,
+      },
+    ]
+    for (const entry of missing) {
+      const classifier = createApprovalClassifierService({
+        settings: entry.settings,
+        ...(entry.credentials ? { credentials: entry.credentials } : {}),
+      })
+      expect(await classifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+        verdict: 'ask',
+        fallback: true,
+      })
+    }
+
+    const published: PersistedEvent[] = []
+    const events = {
+      publish: (batch: PersistedEvent[]) => {
+        published.push(...batch)
+        return []
+      },
+      readAfter: () => [],
+    }
+    const complete = vi.fn(async () => ({
+      ok: true as const,
+      text: JSON.stringify({ verdict: 'allow', riskLevel: 'low', reason: 'low risk' }),
+      usage: { inputTokens: 10, outputTokens: 5 },
+    }))
+    const classifier = createApprovalClassifierService({
+      settings: auxSettings({ hostModelConfig: () => config, credentialRef: () => 'local' }),
+      credentials,
+      complete,
+      events,
+    })
+    expect(await classifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'allow',
+      riskLevel: 'low',
+      model: MODEL,
+    })
+    expect(credentials.resolve).toHaveBeenCalledWith('local')
+    expect(complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({ ref: MODEL, apiKey: 'sk-test' }),
+        maxOutputTokens: 256,
+        messages: [expect.objectContaining({ role: 'user' })],
+      }),
+    )
+    expect(published.some((event) => event.type === EventTypes.USAGE_REPORTED)).toBe(true)
+
+    // No credential ref: resolveModel runs without an API key, and a result without usage still works
+    const usageCount = published.filter((event) => event.type === EventTypes.USAGE_REPORTED).length
+    const noRefComplete = vi.fn(async () => ({
+      ok: true as const,
+      text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: 'manual' }),
+    }))
+    const noRefClassifier = createApprovalClassifierService({
+      settings: auxSettings({ hostModelConfig: () => config, credentialRef: () => undefined }),
+      credentials,
+      complete: noRefComplete as never,
+      events,
+    })
+    const noRefResult = await noRefClassifier.evaluate('s1', 'r1', makeRequest())
+    expect(noRefResult).toMatchObject({ verdict: 'ask', riskLevel: 'low', model: MODEL })
+    expect(noRefResult?.fallback).toBeUndefined()
+    expect(published.filter((event) => event.type === EventTypes.USAGE_REPORTED)).toHaveLength(
+      usageCount,
+    )
+
+    // Provider error response -> fail-closed, and rejected completion -> fail-closed
+    const errorComplete = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'rate_limited' }, retryable: false })
+      .mockRejectedValueOnce(new Error('timeout'))
+    const errorClassifier = createApprovalClassifierService({
+      settings: auxSettings({ hostModelConfig: () => config, credentialRef: () => 'local' }),
+      credentials,
+      complete: errorComplete as never,
+    })
+    expect(await errorClassifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+    expect(await errorClassifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+
+    runtimeComplete.mockClear()
+    const defaultCompleteClassifier = createApprovalClassifierService({
+      settings: auxSettings({ hostModelConfig: () => config, credentialRef: () => 'local' }),
+      credentials,
+    })
+    expect(await defaultCompleteClassifier.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      riskLevel: 'low',
+      model: MODEL,
+    })
+    expect(runtimeComplete).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,7 +1,7 @@
 import { presetRules } from '@cairn/core'
 import type { PermissionRule } from '@cairn/protocol'
 import { createMemoryStorage } from '@cairn/storage'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createPermissionService } from './permission-service.js'
 
 const rule = (
@@ -134,6 +134,15 @@ describe('createPermissionService', () => {
     expect(() => service.addUserRule(rule('g', 'global', { source: 'user' }))).toThrow(
       expect.objectContaining({ code: 'storage.conflict' }),
     )
+  })
+
+  it('rethrows unexpected errors from the rule repository', () => {
+    const { storage, service } = setup()
+    const boom = new Error('boom')
+    vi.spyOn(storage.permissionRules, 'add').mockImplementation(() => {
+      throw boom
+    })
+    expect(() => service.addUserRule(rule('boom', 'global', { source: 'user' }))).toThrow(boom)
   })
 
   it('explains effective permissions and evaluates draft rule assertions via testRule (M15-03)', () => {

@@ -46,6 +46,18 @@ describe('ForkSessionDialog & ForkLineageBadge (M15-05)', () => {
       title: 'Alt',
     })
 
+    // Whitespace title is trimmed away and conversation mode omits title
+    fireEvent.change(screen.getByLabelText('新分支标题（可选）'), { target: { value: '   ' } })
+    fireEvent.click(screen.getByLabelText(/仅分叉对话/))
+    fireEvent.click(screen.getByRole('button', { name: '创建分支' }))
+    await waitFor(() => {
+      expect(request).toHaveBeenLastCalledWith('session.fork', {
+        sessionId: 's1',
+        upToSeq: 4,
+        createWorktree: false,
+      })
+    })
+
     // Switch to conversation-only and back to worktree, and test failure alert
     fireEvent.click(screen.getByLabelText(/仅分叉对话/))
     fireEvent.click(screen.getByLabelText(/在独立 Worktree/))

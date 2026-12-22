@@ -220,6 +220,38 @@ describe('explainPermission & validateRuleAssertions (M15-03)', () => {
       overridable: false,
     })
 
+    // A later weaker guard does not replace the winning guard
+    const weakerSecondGuard = explainPermission(
+      req('run_command', 'execute', { command: 'echo hi' }),
+      [],
+      {
+        guards: [
+          () => ({ effect: 'deny', reasonCode: 'guard.deny', overridable: false }),
+          () => ({ effect: 'ask', reasonCode: 'guard.ask', overridable: true }),
+        ],
+      },
+    )
+    expect(weakerSecondGuard.guard).toMatchObject({
+      effect: 'deny',
+      reasonCode: 'guard.deny',
+      overridable: false,
+    })
+
+    // Command-only rules without a tool field build command assertion requests
+    const commandOnlyRule: PermissionRule = {
+      id: 'r-command-only',
+      scope: 'global',
+      effect: 'allow',
+      match: { command: ['npm test'] },
+      source: 'user',
+      assertions: { shouldMatch: ['npm test'] },
+    }
+    expect(validateRuleAssertions(commandOnlyRule, [])[0]).toMatchObject({
+      sample: 'npm test',
+      kind: 'shouldMatch',
+      passed: true,
+    })
+
     // inferToolCategory across all built-in tools and fallback
     expect(inferToolCategory('list_dir')).toBe('read')
     expect(inferToolCategory('search')).toBe('read')

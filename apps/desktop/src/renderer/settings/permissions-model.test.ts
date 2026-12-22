@@ -85,5 +85,15 @@ describe('permissions model', () => {
         'id-assert',
       )?.rule.assertions,
     ).toEqual({ shouldMatch: ['npm test'], shouldNotMatch: ['rm -rf /'] })
+    const matchOnly = ruleFromDraft(
+      { ...draft, shouldMatch: 'git status\ngit diff', shouldNotMatch: '  ' },
+      'u1',
+    )
+    expect(matchOnly?.rule.assertions).toEqual({ shouldMatch: ['git status', 'git diff'] })
+    const notMatchOnly = ruleFromDraft(
+      { ...draft, shouldMatch: '', shouldNotMatch: 'git push --force' },
+      'u2',
+    )
+    expect(notMatchOnly?.rule.assertions).toEqual({ shouldNotMatch: ['git push --force'] })
   })
 })

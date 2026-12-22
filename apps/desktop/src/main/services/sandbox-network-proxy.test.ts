@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import http from 'node:http'
 import net from 'node:net'
 import { PassThrough } from 'node:stream'
+import type * as WebUrlGuard from './web-url-guard.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildSeatbeltProfile, sandboxExecution } from '@cairn/shell'
 import {
@@ -9,6 +10,14 @@ import {
   type SandboxNetworkBlockedEvent,
   type SandboxNetworkProxy,
 } from './sandbox-network-proxy.js'
+
+vi.mock('./web-url-guard.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof WebUrlGuard>()
+  return {
+    ...actual,
+    isBlockedIp: (ip: string) => (ip === '127.0.0.1' ? false : actual.isBlockedIp(ip)),
+  }
+})
 
 function httpViaProxy(
   proxyPort: number,
@@ -55,6 +64,33 @@ function connectViaProxy(proxyPort: number, target: string, auth?: string): Prom
     })
     socket.on('end', () => resolve(data))
     socket.on('error', reject)
+  })
+}
+
+function rawConnect(proxyPort: number, target: string, auth: string): Promise<string> {
+  return new Promise((resolve) => {
+    let data = ''
+    let settled = false
+    const socket = net.connect(proxyPort, '127.0.0.1', () => {
+      socket.write(
+        `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\nProxy-Authorization: ${auth}\r\n\r\n`,
+      )
+    })
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(data)
+    }
+    const timer = setTimeout(finish, 2_000)
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk) => {
+      data += chunk
+    })
+    socket.on('end', finish)
+    socket.on('close', finish)
+    socket.on('error', finish)
   })
 }
 
@@ -286,6 +322,57 @@ describe('sandbox-network-proxy & three-platform enforcement (ADR-0071, M15-07)'
     } finally {
       netSpy.mockRestore()
     }
+  })
+
+  it('rejects malformed targets and URLs, handles empty DNS, and fails closed on upstream errors', async () => {
+    const proxy = await startSandboxNetworkProxy({
+      allowedDomains: () => ['local.example.com', 'empty.example.com'],
+      resolveHost: async (host) => (host === 'empty.example.com' ? [] : ['127.0.0.1']),
+    })
+    proxies.push(proxy)
+    const auth = `Basic ${Buffer.from(`cairn:${proxy.token}`).toString('base64')}`
+
+    for (const target of [
+      'example.com',
+      '[]:443',
+      'example.com:not-a-port',
+      'example.com:0',
+      'example.com:70000',
+    ]) {
+      expect(await rawConnect(proxy.port, target, auth), target).toContain('400')
+    }
+
+    const badUrl = await httpViaProxy(proxy.port, '/not-a-url', auth)
+    expect(badUrl.statusCode).toBe(400)
+
+    const explicitPort = await httpViaProxy(proxy.port, 'http://local.example.com:8080/', auth)
+    expect(explicitPort.statusCode).toBe(403)
+    expect(explicitPort.body).toContain('port_not_allowed')
+
+    const emptyDns = await httpViaProxy(proxy.port, 'http://empty.example.com/', auth)
+    expect(emptyDns.statusCode).toBe(403)
+    expect(emptyDns.body).toContain('private_ip_blocked')
+
+    // Allowed local IP: exercise the upstream request paths (no listener -> error handlers)
+    const upstreamHttp = await httpViaProxy(proxy.port, 'http://local.example.com/', auth)
+    expect(upstreamHttp.statusCode).not.toBe(403)
+    expect(upstreamHttp.statusCode).not.toBe(400)
+
+    const upstreamConnect = await rawConnect(proxy.port, 'local.example.com:443', auth)
+    expect(upstreamConnect).not.toContain('403')
+    expect(upstreamConnect).not.toContain('407')
+
+    // https absolute-form uses the default 443 port
+    const upstreamHttps = await httpViaProxy(proxy.port, 'https://local.example.com/', auth)
+    expect(upstreamHttps.statusCode).not.toBe(403)
+
+    // Default resolveHost selection path (no DNS lookup because the domain is blocked first)
+    const defaultProxy = await startSandboxNetworkProxy({ allowedDomains: () => [] })
+    proxies.push(defaultProxy)
+    const defaultAuth = `Basic ${Buffer.from(`cairn:${defaultProxy.token}`).toString('base64')}`
+    const denied = await httpViaProxy(defaultProxy.port, 'http://blocked.example/', defaultAuth)
+    expect(denied.statusCode).toBe(403)
+    expect(denied.body).toContain('domain_not_allowed')
   })
 
   it('generates Seatbelt loopback proxy rule and reports honest networkEnforcement across platforms', () => {

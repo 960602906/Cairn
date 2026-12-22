@@ -114,4 +114,19 @@ describe('mcp settings cards', () => {
     expect(screen.getByText(/Eager loading \(8 tools\)/)).toBeTruthy()
     expect(screen.queryByRole('spinbutton')).toBeNull()
   })
+
+  it('handles selection clicks when no select callback is provided', async () => {
+    const user = userEvent.setup()
+    renderWithI18n(
+      <ServerCard
+        server={server}
+        selectionMode
+        selected={false}
+        onOpen={vi.fn()}
+        onToggle={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByText('files'))
+    expect(screen.getByRole('checkbox', { name: /files/ })).toBeTruthy()
+  })
 })

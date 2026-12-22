@@ -105,6 +105,9 @@ describe('mcp-tool-search (M15-02)', () => {
 
     // Non-matching query
     expect(searchMcpTools(tools, { query: 'nonexistent_xyz' })).toEqual([])
+
+    // Partial serverId token matches via server id substring
+    expect(searchMcpTools(tools, { query: 'post' }).map((t) => t.name)).toContain('postgres.query')
   })
 
   it('summarizes deferred MCP server catalog stably and truncates huge catalogs', () => {
