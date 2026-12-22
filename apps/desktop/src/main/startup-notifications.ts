@@ -6,6 +6,7 @@ import { BrowserWindow, Notification } from 'electron'
 import { createActivityNotifier } from './services/activity-notifier.js'
 import { createMessageNotifier } from './services/message-notifier.js'
 import { mainT } from './main-i18n.js'
+import type { ScheduledTaskRunRecord, ScheduledTaskRecord } from '@cairn/storage'
 
 export interface NotificationDeps {
   readonly [key: string]: any
@@ -103,5 +104,38 @@ export function createStartupNotifications(deps: NotificationDeps) {
       activityNotifier.close()
       messageNotifier.close()
     },
+  }
+}
+
+/** 定时任务跑完后的系统通知（ADR-0053，从 startup.ts 拆出）。 */
+export function createScheduleRunFinishedNotifier(options: {
+  readonly settings: NotificationDeps['settings']
+  readonly reportError: (error: unknown) => void
+  readonly openActivitySessionWhenReady: () => NotificationDeps['openActivitySessionWhenReady']
+  readonly scheduleNotifierRef: { openSession?: (sessionId: string) => void }
+}) {
+  const { settings, reportError, openActivitySessionWhenReady, scheduleNotifierRef } = options
+  return (run: ScheduledTaskRunRecord, task: ScheduledTaskRecord) => {
+    if (settings.get().activityNotifications === false) return
+    if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
+      return
+    }
+    if (!Notification.isSupported()) return
+    const locale = settings.get().locale
+    try {
+      const notification = new Notification({
+        title: mainT(locale, 'notification.schedule.title'),
+        body: `${task.title} · ${mainT(locale, `notification.schedule.${run.status}`)}`,
+      })
+      const sessionId = run.sessionId
+      if (sessionId !== undefined) {
+        notification.on('click', () => {
+          openActivitySessionWhenReady()(() => scheduleNotifierRef.openSession?.(sessionId))
+        })
+      }
+      notification.show()
+    } catch (error) {
+      reportError(error)
+    }
   }
 }

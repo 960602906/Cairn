@@ -194,8 +194,14 @@ export function FileChangeList({
               className="group/file flex h-9 w-full items-center gap-2 px-3 text-left text-note hover:bg-hover"
             >
               <FileTypeIcon name={entry.path} />
-              <PathLabel path={entry.path} className="min-w-0 flex-1" nameClassName="font-normal" />
-              <KindBadge kind={entry.kind} />
+              <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                <PathLabel
+                  path={entry.path}
+                  className="min-w-0 flex-1 overflow-hidden"
+                  nameClassName="font-normal"
+                />
+                <KindBadge kind={entry.kind} />
+              </span>
               <span className="ml-auto flex shrink-0 items-center gap-2">
                 {entry.revertedHunks > 0 && (
                   <span className="text-muted">

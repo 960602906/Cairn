@@ -1,18 +1,4 @@
-/**
- * IPC 网关（M0-13b，ADR-0009，架构 §7.3、§15.2、§22）：主进程面向界面的 `MainForRenderer` 端点。
- *
- * - **请求校验**：参数与结果都由 `createEndpoint` 按协议校验；会话命令交给注入的 `SessionCommands`
- *   （会话管理器，M0-13c/d），设置交给 `SettingsCommands`（设置服务，M0-15d），凭据交给
- *   `CredentialCommands`（凭据存储，M1-03b；没有读出明文的接口），改动记录交给 `ChangeCommands`
- *   （改动服务，M1-08b），审批交给 `ApprovalCommands`（审批服务，M1-11b）。IPC 发送方的校验见 `renderer-transport.ts`。
- * - **补发与实时衔接**：`session.subscribe(afterSeq)` 同步读取数据库中 `afterSeq` 之后的持久化事件并
- *   记下游标；之后到达的事件只转发 seq 大于游标的部分。读取与登记之间没有异步间隙，因此无重复、
- *   无遗漏。订阅响应发出之前到达的实时事件先缓存，响应发出后再推送，保证界面先拿到补发的事件。
- * - **按帧推送**：持久化事件立即推送（连同之前缓存的增量）；增量事件缓存到下一帧（默认约 30 次/秒），
- *   相邻且属于同一消息的增量合并为一条。
- *
- * 不依赖 Electron：每个窗口用一个 `RpcChannel` 调用 `connect`。
- */
+/** 主进程面向渲染进程的 `MainForRenderer` IPC 网关（ADR-0009）。 */
 import {
   createEndpoint,
   isPersistedEvent,
@@ -66,9 +52,9 @@ import type { SessionForkService } from './session-fork-service.js'
 import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
 import type { HookService } from './hook-service.js'
 import { registerProjectGatewayHandlers } from './renderer-gateway-projects.js'
+import { registerHookSettingsHandlers } from './renderer-gateway-hook-settings.js'
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
-
 import {
   registerGithubHandlers,
   registerMcpHandlers,
@@ -86,6 +72,7 @@ import type {
   InspectCommands,
   MemoryCommands,
   MessageCommands,
+  HookCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -112,6 +99,7 @@ export type {
   InspectCommands,
   MemoryCommands,
   MessageCommands,
+  HookCommands,
   PermissionCommands,
   ProviderCommands,
   QuestionCommands,
@@ -169,6 +157,8 @@ export interface RendererGatewayOptions {
   readonly providers: ProviderCommands
   /** 权限规则（M2-11）：列出、手动添加与删除。 */
   readonly permissions: PermissionCommands
+  /** 用户 Hooks 设置页（列表、开关、打开配置文件）。 */
+  readonly hookSettings: HookCommands
   /** 改动记录（M1-08b）：列出与整文件撤销。 */
   readonly changes: ChangeCommands
   /** 检查点（M1-12c）：列出、预览与恢复。 */
@@ -227,7 +217,6 @@ export interface RendererGatewayOptions {
     Pick<PromptSuggestionService, 'suggest' | 'cancel' | 'stop'> | undefined
   /** 无污染旁路提问（M15-01 `/btw`）；省略时返回 no_model。 */
   readonly sideQuestions?: Pick<SideQuestionService, 'ask' | 'cancel' | 'stop'> | undefined
-  /** 会话分支服务（M15-05）。 */
   readonly sessionFork?: Pick<SessionForkService, 'fork'> | undefined
   /** 增量事件的推送间隔，默认 33 ms（约 30 次/秒）。 */
   readonly frameMs?: number
@@ -266,7 +255,17 @@ function terminalUnavailable(): never {
 
 export function createRendererGateway(options: RendererGatewayOptions): RendererGateway {
   const { events, commands, projects, files, settings, credentials, providers } = options
-  const { changes, checkpoints, approvals, questions, memories, permissions, skills, mcp } = options
+  const {
+    changes,
+    checkpoints,
+    approvals,
+    questions,
+    memories,
+    permissions,
+    hookSettings,
+    skills,
+    mcp,
+  } = options
   const { hub, mentions, attachments } = options
   const { agents, teams, activity, changeSets, messages } = options
   const promptExpansionDeps = {
@@ -510,6 +509,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
         if (!permissions.test) throw new RpcError('run.unsupported')
         return permissions.test(params)
       })
+      registerHookSettingsHandlers(endpoint, hookSettings)
       endpoint.handle('changes.list', (params) => changes.list(params))
       endpoint.handle('changes.revert', (params) => changes.revert(params))
       endpoint.handle('changes.revertHunk', (params) => changes.revertHunk(params))

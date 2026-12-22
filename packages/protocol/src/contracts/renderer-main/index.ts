@@ -3,8 +3,8 @@ import { appEvents, appRequests } from './app.js'
 import { approvalEvents, approvalRequests } from './approval.js'
 import { filesEvents, filesRequests } from './files.js'
 import { githubRequests } from './github.js'
-import { goalRequests } from './goal.js'
 import { hooksRequests } from './hooks.js'
+import { goalRequests } from './goal.js'
 import { inspectRequests } from './inspect.js'
 import { integrationsEvents, integrationsRequests } from './integrations.js'
 import { memoryEvents, memoryRequests } from './memory.js'
@@ -45,6 +45,7 @@ export const MainForRenderer = defineSide({
     ...memoryRequests,
     ...messagesRequests,
     ...integrationsRequests,
+    ...hooksRequests,
     ...runtimeRequests,
     ...githubRequests,
     ...hooksRequests,
@@ -80,6 +81,7 @@ export * from './goal.js'
 export * from './hooks.js'
 export * from './inspect.js'
 export * from './integrations.js'
+export * from './hooks.js'
 export * from './memory.js'
 export * from './messages.js'
 export * from './plan.js'

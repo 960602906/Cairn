@@ -46,6 +46,7 @@ import {
   IconButton,
   PanelEmpty,
   PanelSectionTitle,
+  scrollIntoViewInContainer,
 } from './ui/index.js'
 
 function AttachmentThumbnail({
@@ -262,7 +263,7 @@ export function ArtifactsPanel({
   const jumpToMessage = (messageId: string) => {
     const el = document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)
     if (el instanceof HTMLElement) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      scrollIntoViewInContainer(el, 'smooth')
     }
   }
 

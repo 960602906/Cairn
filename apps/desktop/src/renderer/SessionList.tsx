@@ -24,12 +24,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProjectSummary, SessionStatus, SessionSummary } from '@cairn/protocol'
 import { localized } from './agents/model.js'
-import { onIdle } from './idle.js'
 import { FolderTypeIcon } from './file-icons.js'
 import { lastSegment } from './paths.js'
 import { statusPresentation, TONE_DOT } from './status-presentation.js'
 import { isSidebarSession } from './session-sidebar.js'
-import { useSessionStore } from './store-context.js'
+import { useOptionalSessionStore, useSessionStore } from './store-context.js'
 import {
   cn,
   ConfirmDialog,
@@ -163,6 +162,7 @@ export function SessionItem({
   const unarchiveSession = useSessionStore((s) => s.unarchiveSession)
   const deleteSession = useSessionStore((s) => s.deleteSession)
   const setAutoHandleInbox = useSessionStore((s) => s.setAutoHandleInbox)
+  const prefetchSessionView = useOptionalSessionStore((s) => s.prefetchSessionView)
   const teams = useSessionStore((s) => s.teams)
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -246,6 +246,9 @@ export function SessionItem({
         type="button"
         aria-current={active ? 'true' : undefined}
         onClick={onSelect}
+        onMouseEnter={() => {
+          if (!active && prefetchSessionView) void prefetchSessionView(session.sessionId)
+        }}
         className={cn(
           'relative flex h-[33px] w-full items-center gap-2 rounded-item pr-7 pl-2.5 text-left text-note text-fg2 outline-none transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent',
           archived && 'opacity-65',
@@ -449,7 +452,6 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const refreshSessions = useSessionStore((s) => s.refreshSessions)
   const selectSession = useSessionStore((s) => s.selectSession)
-  const prefetchSessionView = useSessionStore((s) => s.prefetchSessionView)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set())
   const toggleRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -475,16 +477,6 @@ export function SessionList({ onSelect }: { readonly onSelect?: () => void }) {
   useEffect(() => {
     void refreshSessions()
   }, [refreshSessions])
-
-  useEffect(() => {
-    if (sessions.length === 0) return
-    return onIdle(() => {
-      for (const session of sessions) {
-        if (session.sessionId === activeSessionId) continue
-        void prefetchSessionView(session.sessionId)
-      }
-    }, 500)
-  }, [sessions, activeSessionId, prefetchSessionView])
 
   if (sessions.length === 0) {
     return null

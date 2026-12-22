@@ -193,6 +193,10 @@ const DRIVE_SCAN = new RegExp(
   'g',
 )
 const LINE_SUFFIX = /:(\d+)(?:-\d+)?$/
+const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/
+const FILE_URL_PREFIX = /^file:\/\/(?:localhost)?/i
+const FRAGMENT_LINE = /^L(\d+)(?:-L?\d+)?$/i
 
 /** 最后一段是不是一个像样的文件名。 */
 function looksLikeFile(filePath: string): boolean {
@@ -226,6 +230,133 @@ export function parseFileRef(raw: string): FileRef | undefined {
 }
 
 /**
+ * 解析 Markdown 链接地址里的本地文件路径。
+ *
+ * 外部协议（http/https/mailto 等）与纯锚点不算；`file://` 前缀、百分号编码、
+ * `?query` 与 `#fragment` 都去掉，`#L12` 形式的锚点保留为行号。
+ */
+export function parseLocalFileHref(href: string | undefined): FileRef | undefined {
+  if (href === undefined) return undefined
+  let value = href.trim()
+  if (value === '' || value.startsWith('#')) return undefined
+  if (FILE_URL_PREFIX.test(value)) {
+    value = value.replace(FILE_URL_PREFIX, '')
+    // Windows 的 file:///C:/... 去掉前缀后多一个斜杠。
+    if (/^\/[A-Za-z]:[\\/]/.test(value)) value = value.slice(1)
+  } else {
+    if (value.startsWith('//')) return undefined
+    if (URI_SCHEME.test(value) && !WINDOWS_DRIVE_PATH.test(value)) return undefined
+  }
+  let line: number | undefined
+  const hash = value.indexOf('#')
+  if (hash !== -1) {
+    const match = FRAGMENT_LINE.exec(value.slice(hash + 1))
+    if (match !== null) line = Number(match[1])
+    value = value.slice(0, hash)
+  }
+  const query = value.indexOf('?')
+  if (query !== -1) value = value.slice(0, query)
+  try {
+    value = decodeURIComponent(value)
+  } catch {
+    // 不是合法的百分号编码时按原样交给 parseFileRef 判断。
+  }
+  value = value.replace(/^\.[\\/]+/, '')
+  if (line !== undefined && !LINE_SUFFIX.test(value)) value = `${value}:${line}`
+  return parseFileRef(value)
+}
+
+interface TextRange {
+  readonly start: number
+  readonly end: number
+}
+
+interface MarkdownDestination extends TextRange {
+  readonly href: string
+}
+
+/** 在一个 `](` 后面读 Markdown 行内链接目标；返回目标原文与在整段文字里的范围。 */
+function readMarkdownDestination(text: string, afterOpen: number): MarkdownDestination | undefined {
+  let start = afterOpen
+  while (start < text.length && /\s/.test(text[start] as string)) start += 1
+  if (start >= text.length) return undefined
+  if (text[start] === '<') {
+    const end = text.indexOf('>', start + 1)
+    if (end === -1) return undefined
+    return { href: text.slice(start + 1, end), start: start + 1, end }
+  }
+  let depth = 0
+  for (let cursor = start; cursor < text.length; cursor += 1) {
+    const char = text[cursor]
+    if (char === '\\') {
+      cursor += 1
+      continue
+    }
+    if (char === '(') {
+      depth += 1
+      continue
+    }
+    if (char === ')') {
+      if (depth === 0) {
+        return cursor === start
+          ? undefined
+          : { href: text.slice(start, cursor), start, end: cursor }
+      }
+      depth -= 1
+      continue
+    }
+    if (depth === 0 && /\s/.test(char as string)) {
+      return cursor === start ? undefined : { href: text.slice(start, cursor), start, end: cursor }
+    }
+  }
+  return undefined
+}
+
+/** 找出 Markdown 里行内链接与引用式链接定义的目标（跳过图片）。 */
+function markdownDestinations(text: string): MarkdownDestination[] {
+  const result: MarkdownDestination[] = []
+  const openBrackets: number[] = []
+  for (let cursor = 0; cursor < text.length; cursor += 1) {
+    const char = text[cursor]
+    if (char === '\\') {
+      cursor += 1
+      continue
+    }
+    if (char === '[') {
+      openBrackets.push(cursor)
+      continue
+    }
+    if (char !== ']') continue
+    const open = openBrackets.pop()
+    if (open === undefined || text[open - 1] === '!' || text[cursor + 1] !== '(') continue
+    const destination = readMarkdownDestination(text, cursor + 2)
+    if (destination !== undefined) result.push(destination)
+  }
+  for (const match of text.matchAll(/^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm)) {
+    const href = match[1] ?? match[2]
+    if (href === undefined) continue
+    const offset = match[0].lastIndexOf(href)
+    const start = match.index + offset
+    result.push({ href, start, end: start + href.length })
+  }
+  return result
+}
+
+/** 把若干范围替换成空格，保持长度与偏移不变。 */
+function blankRanges(text: string, ranges: readonly TextRange[]): string {
+  if (ranges.length === 0) return text
+  const sorted = [...ranges].sort((a, b) => a.start - b.start)
+  let out = ''
+  let cursor = 0
+  for (const range of sorted) {
+    if (range.start < cursor) continue
+    out += text.slice(cursor, range.start) + ' '.repeat(range.end - range.start)
+    cursor = range.end
+  }
+  return out + text.slice(cursor)
+}
+
+/**
  * 在一段普通文字里找文件引用。返回的位置是原文下标，按出现顺序排列。
  * 末尾当作句读的点会被去掉。
  */
@@ -252,17 +383,37 @@ export function fileRefsInText(
  * 最多 {@link MAX_CANDIDATES} 个。
  */
 export function fileRefCandidates(text: string): string[] {
-  const paths = new Set<string>()
-  const add = (ref: FileRef | undefined) => {
-    if (ref !== undefined && !paths.has(ref.path) && paths.size < MAX_CANDIDATES) {
-      paths.add(ref.path)
+  const tokens = tokenize(text)
+  const codeRanges: TextRange[] = tokens
+    .filter((token) => token.type === 'code')
+    .map(({ start, end }) => ({ start, end }))
+  // 代码与 Markdown 链接目标在正文扫描里替换成空格：目标按链接规则单独解析，不会重复加入。
+  const codeBlanked = blankRanges(text, codeRanges)
+  const destinations = markdownDestinations(codeBlanked)
+  const prose = blankRanges(text, [
+    ...codeRanges,
+    ...destinations.map(({ start, end }) => ({ start, end })),
+  ])
+  const found: { readonly start: number; readonly ref: FileRef | undefined }[] = []
+  for (const token of tokens) {
+    if (token.type === 'code') {
+      if (!token.text.startsWith('```')) {
+        found.push({ start: token.start, ref: parseFileRef(token.text.slice(1, -1)) })
+      }
+    } else if (token.type === 'text') {
+      for (const { ref, start } of fileRefsInText(prose.slice(token.start, token.end))) {
+        found.push({ start: token.start + start, ref })
+      }
     }
   }
-  for (const token of tokenize(text)) {
-    if (token.type === 'code') {
-      if (!token.text.startsWith('```')) add(parseFileRef(token.text.slice(1, -1)))
-    } else if (token.type === 'text') {
-      for (const { ref } of fileRefsInText(token.text)) add(ref)
+  for (const destination of destinations) {
+    found.push({ start: destination.start, ref: parseLocalFileHref(destination.href) })
+  }
+  found.sort((a, b) => a.start - b.start)
+  const paths = new Set<string>()
+  for (const { ref } of found) {
+    if (ref !== undefined && !paths.has(ref.path) && paths.size < MAX_CANDIDATES) {
+      paths.add(ref.path)
     }
   }
   return [...paths]

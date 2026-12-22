@@ -22,13 +22,18 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
+import ReactMarkdown, {
+  defaultUrlTransform,
+  type Components,
+  type ExtraProps,
+  type UrlTransform,
+} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { stripArtifactVirtualPrefix, toArtifactVirtualPath } from '@cairn/protocol'
 import { getMainApi } from './api.js'
 import { CodeCard, parseLineRanges } from './CodeCard.js'
 import { FileTypeIcon } from './file-icons.js'
-import { fileRefCandidates, fileRefsInText, parseFileRef } from './file-refs.js'
+import { fileRefCandidates, fileRefsInText, parseFileRef, parseLocalFileHref } from './file-refs.js'
 import { HtmlSandboxPreview, isInteractivePreviewLang } from './HtmlSandboxPreview.js'
 import { languageByName } from './languages.js'
 import { linkClass } from './link-styles.js'
@@ -264,6 +269,30 @@ function MarkdownLink({ node: _node, ...props }: ComponentProps<'a'> & ExtraProp
   return <a className={linkClass} target="_blank" rel="noreferrer" {...props} />
 }
 
+function linkTextOf(node: Element | undefined, fallback: string): string {
+  const text = node === undefined ? '' : textOf(node.children)
+  return text === '' ? fallback : text
+}
+
+/** 没有路径解析能力时，本地文件链接按普通文字显示，不再渲染成点不开的链接。 */
+function MarkdownAnchor({
+  node: _node,
+  href,
+  children,
+  ...props
+}: ComponentProps<'a'> & ExtraProps) {
+  if (parseLocalFileHref(href) !== undefined) return <span>{children}</span>
+  return (
+    <MarkdownLink {...props} href={href}>
+      {children}
+    </MarkdownLink>
+  )
+}
+
+/** 保留本地文件链接与 `#cairn-file=`，其余地址沿用默认过滤（去掉 javascript: 等）。 */
+const markdownUrlTransform: UrlTransform = (url, key) =>
+  key === 'href' && parseLocalFileHref(url) !== undefined ? url : defaultUrlTransform(url)
+
 const components: Components = {
   h1: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
   h2: (props) => <h3 className="mt-5 mb-2 text-heading text-fg first:mt-0" {...strip(props)} />,
@@ -289,7 +318,7 @@ const components: Components = {
     <blockquote className="my-3 border-l-2 border-hair2 pl-3.5 text-fg2" {...strip(props)} />
   ),
   hr: () => <hr className="my-5 border-0 border-t-hairline border-hair2" />,
-  a: MarkdownLink,
+  a: MarkdownAnchor,
   table: (props) => (
     <div className="my-3 overflow-x-auto rounded-card shadow-hair2">
       <table className="w-full border-collapse text-ui" {...strip(props)} />
@@ -504,12 +533,20 @@ const MarkdownBody = memo(function MarkdownBody({
     if (resolvePaths === undefined || onOpenFile === undefined) return components
     return {
       ...components,
-      a: ({ node: _node, href, children, ...props }) => {
-        const raw = fileRefFromHref(href)
-        if (raw !== undefined) {
-          const parsed = parseFileRef(raw)
+      a: ({ node, href, children, ...props }) => {
+        const refRaw = fileRefFromHref(href)
+        const local = refRaw === undefined ? parseLocalFileHref(href) : undefined
+        if (refRaw !== undefined || local !== undefined) {
+          const parsed = refRaw !== undefined ? parseFileRef(refRaw) : local
           const target = parsed === undefined ? undefined : resolved.get(parsed.path)
           if (parsed !== undefined && target !== undefined) {
+            const raw =
+              refRaw !== undefined
+                ? refRaw
+                : linkTextOf(
+                    node,
+                    parsed.line === undefined ? parsed.path : `${parsed.path}:${parsed.line}`,
+                  )
             return (
               <FileRefLink raw={raw} target={target} line={parsed.line} onOpenFile={onOpenFile} />
             )
@@ -550,6 +587,7 @@ const MarkdownBody = memo(function MarkdownBody({
                 : REMARK_PLUGINS_WITH_FILES
             }
             components={activeComponents}
+            urlTransform={markdownUrlTransform}
           >
             {text}
           </ReactMarkdown>

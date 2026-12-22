@@ -78,6 +78,7 @@ describe('host-hooks M14 H-04 extensions', () => {
       afterTurn: vi.fn(async () => ({ notes: [] })),
       stop: vi.fn(async () => ({ action: 'allow' as const, maxBlocksPerTurn: 2, notes: [] })),
       sessionStart: vi.fn(async () => ({ notes: [] })),
+      setConfigs: vi.fn(),
     }
 
     const hooks = createHostToolPipelineHooks(
@@ -110,6 +111,7 @@ describe('host-hooks M14 H-04 extensions', () => {
         notes: [],
       })),
       sessionStart: vi.fn(async () => ({ notes: ['x'.repeat(MAX_SESSION_START_HOOK_CHARS + 50)] })),
+      setConfigs: vi.fn(),
     }
 
     const turnHooks = createHostTurnHooks(
@@ -162,6 +164,7 @@ describe('host-hooks M14 H-04 extensions', () => {
         ...bus,
         sessionStart: vi.fn(async () => ({ notes: ['short start'] })),
         beforeTurn: vi.fn(async () => ({ notes: [] })),
+        setConfigs: vi.fn(),
       },
       { sessionId: 's1', workspacePath: '/w', unattended: false },
       new AbortController().signal,

@@ -221,6 +221,25 @@ describe('ChangeSetReview', () => {
     ).toBeTruthy()
   })
 
+  it('keeps the new-file badge from overlapping long file paths', () => {
+    const longPath = `apps/desktop/src/main/services/${'folders-'.repeat(6)}test.ts`
+    const { wrap } = setup({
+      detail: changeSet({
+        files: [{ ...changeSet().files[1]!, path: longPath }],
+      }),
+    })
+    wrap(<ChangeSetReview sessionId="s1" changeSetId="cs1" />)
+    const region = screen.getByRole('region', { name: '改动集审阅' })
+    const badge = within(region).getByText('新文件')
+    const group = badge.parentElement!
+    expect(group.className).toMatch(/\bmin-w-0\b/)
+    expect(group.className).toMatch(/overflow-hidden/)
+    const pathRoot = group.querySelector<HTMLElement>('[title]')
+    expect(pathRoot?.getAttribute('title')).toBe(longPath)
+    expect(pathRoot?.className).toMatch(/overflow-hidden/)
+    expect(badge.previousElementSibling).toBe(pathRoot)
+  })
+
   it('renders when the store has no agents slice yet', () => {
     const { wrap, store } = setup()
     store.setState({ agents: undefined } as never)

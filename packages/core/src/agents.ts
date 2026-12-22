@@ -27,11 +27,17 @@ import {
 } from '@cairn/protocol'
 import { BUILTIN_EXPERTS, BUILTIN_EXPERT_IDS } from './experts.js'
 import {
-  LIST_MCP_SERVERS_TOOL,
-  GET_MCP_SERVER_TOOL,
+  CREATE_HOOK_TOOL,
+  DELETE_HOOK_TOOL,
+  LIST_HOOKS_TOOL,
+  UPDATE_HOOK_TOOL,
+} from './hook-admin-tools.js'
+import {
   CREATE_MCP_SERVER_TOOL,
-  UPDATE_MCP_SERVER_TOOL,
   DELETE_MCP_SERVER_TOOL,
+  GET_MCP_SERVER_TOOL,
+  LIST_MCP_SERVERS_TOOL,
+  UPDATE_MCP_SERVER_TOOL,
 } from './mcp-admin.js'
 
 export * from './experts.js'
@@ -100,6 +106,26 @@ export const BUILTIN_TOOL_CATALOG: readonly BuiltinToolInfo[] = [
   {
     name: DELETE_AGENT_TOOL,
     description: 'Delete an unused custom Cairn agent.',
+    category: 'write',
+  },
+  {
+    name: LIST_HOOKS_TOOL,
+    description: 'List global and project lifecycle hooks for the current workspace.',
+    category: 'read',
+  },
+  {
+    name: CREATE_HOOK_TOOL,
+    description: 'Add a lifecycle hook to global or project hooks.json.',
+    category: 'write',
+  },
+  {
+    name: UPDATE_HOOK_TOOL,
+    description: 'Update one lifecycle hook by hookId.',
+    category: 'write',
+  },
+  {
+    name: DELETE_HOOK_TOOL,
+    description: 'Remove one lifecycle hook by hookId.',
     category: 'write',
   },
   {

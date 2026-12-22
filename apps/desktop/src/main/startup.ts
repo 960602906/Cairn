@@ -10,20 +10,10 @@ import { join } from 'node:path'
 import { createGitRunner, isolatedGitEnv, openShadowRepo } from '@cairn/checkpoint'
 import { type McpStatusEvent, type PermissionMode } from '@cairn/protocol'
 import { MIGRATIONS } from '@cairn/storage'
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  Notification,
-  powerMonitor,
-  safeStorage,
-  session,
-  shell,
-} from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, safeStorage, session, shell } from 'electron'
 import { readAppInfo } from './build-info.js'
 import { resolveBuiltinSkillsDir } from './builtin-skills.js'
 import { configureElectronRuntime } from './electron-runtime.js'
-import { mainT } from './main-i18n.js'
 import { createQuitGuard } from './quit-guard.js'
 import { createStartupWindow } from './startup-window.js'
 import { createStartupGateway } from './startup-gateway.js'
@@ -35,9 +25,13 @@ import {
   installAppMenu,
   registerBeforeQuit,
 } from './startup-lifecycle.js'
-import { createStartupNotifications } from './startup-notifications.js'
+import {
+  createScheduleRunFinishedNotifier,
+  createStartupNotifications,
+} from './startup-notifications.js'
 import { createStartupSmoke } from './startup-smoke.js'
 import { createStartupSupervisor } from './startup-supervisor.js'
+import { createStartupHookWiring } from './startup-hook-wiring.js'
 import { createWindowStateService } from './services/window-state.js'
 import { followThemeSetting, registerWindowControls } from './window-chrome-main.js'
 import { hardenWebContents, restrictPermissions, type WebContentsLike } from './security.js'
@@ -95,7 +89,8 @@ import { createIconService } from './services/icon-service.js'
 import { gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
 import { logRuntimeSnapshot } from './runtime-metrics.js'
-import { collectDiagnosticsStorageStats, createAppDiagnostics } from './app-diagnostics.js'
+import { collectDiagnosticsStorageStats } from './app-diagnostics.js'
+import { createStartupDiagnostics } from './startup-diagnostics.js'
 import { getActiveSafeMode } from './safe-mode.js'
 import {} from './smoke.js'
 
@@ -401,7 +396,14 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
+const { hookAdmin, hookSettings, bindRefreshHooks } = createStartupHookWiring({
+  pathsRoot: paths.root,
+  storage,
+  revealPath: (target) => shell.showItemInFolder(target),
+  safeMode: () => safeModeStatus.enabled,
+})
 const { supervisor, hooks, warmHost, disposeHost } = createStartupSupervisor({
+  hookAdmin,
   agents,
   agentsChangedRef,
   approvals,
@@ -482,6 +484,7 @@ const sessions = createSessionManager({
     return result.canceled ? undefined : result.filePath
   },
 })
+bindRefreshHooks((sessionIds) => sessions.refreshHooks(sessionIds))
 sessionMessages.attachAutoHandle(sessions, reportError)
 refreshIdleHosts = () => sessions.refreshTools()
 /** 团队模板（M7-09）：草稿、发布与在普通会话中选用。 */
@@ -591,6 +594,9 @@ const files = createFileService({
 })
 /** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
 const scheduleNotifierRef: { openSession?: (sessionId: string) => void } = {}
+const openActivitySessionWhenReadyRef: {
+  current?: (open: () => void) => void
+} = {}
 
 /** 定时任务（ADR-0053）：只在应用运行期间调度；网关订阅变化推送界面。 */
 const schedule = createScheduleService({
@@ -598,34 +604,19 @@ const schedule = createScheduleService({
   sessions,
   events,
   onError: reportError,
-  onRunFinished: (run, task) => {
-    if (settings.get().activityNotifications === false) return
-    if (BrowserWindow.getAllWindows().some((window) => window.isVisible() && window.isFocused())) {
-      return
-    }
-    if (!Notification.isSupported()) return
-    const locale = settings.get().locale
-    try {
-      const notification = new Notification({
-        title: mainT(locale, 'notification.schedule.title'),
-        body: `${task.title} · ${mainT(locale, `notification.schedule.${run.status}`)}`,
-      })
-      const sessionId = run.sessionId
-      if (sessionId !== undefined) {
-        notification.on('click', () => {
-          openActivitySessionWhenReady(() => scheduleNotifierRef.openSession?.(sessionId))
-        })
-      }
-      notification.show()
-    } catch (error) {
-      reportError(error)
-    }
-  },
+  onRunFinished: createScheduleRunFinishedNotifier({
+    settings,
+    reportError,
+    openActivitySessionWhenReady: () => openActivitySessionWhenReadyRef.current!,
+    scheduleNotifierRef,
+  }),
 })
 scheduleRef.service = schedule
 scheduleChatRef.api = schedule
 
-const diagnostics = createAppDiagnostics({
+const diagnostics = createStartupDiagnostics({
+  app,
+  hardwareAccelerationSetting: () => settings.get().hardwareAcceleration,
   appInfo,
   getSettings: () => settings.get(),
   getSandboxStatus: () => sandbox.diagnostics(),
@@ -633,8 +624,6 @@ const diagnostics = createAppDiagnostics({
   storageStats: () => collectDiagnosticsStorageStats(storage, paths),
   logsDir: paths.logs,
   knownSecrets: () => knownSecrets(),
-  hardwareAcceleration:
-    app.isHardwareAccelerationEnabled() && settings.get().hardwareAcceleration !== false,
   safeMode: () => safeMode.status(),
   getUpdateStatus: () => updates.status(),
 })
@@ -663,6 +652,7 @@ const gateway = createStartupGateway({
   files,
   gitLog,
   hooks,
+  hookSettings,
   hub,
   inspect,
   mcp,
@@ -714,6 +704,7 @@ const startupWindow = createStartupWindow({
 })
 const { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady } =
   startupWindow
+openActivitySessionWhenReadyRef.current = openActivitySessionWhenReady
 export { focusPrimaryWindow }
 const notifiers = createStartupNotifications({
   activity,

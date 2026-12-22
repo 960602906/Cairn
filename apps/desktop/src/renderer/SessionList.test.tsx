@@ -7,7 +7,8 @@ import { RpcError, type SessionSummary } from '@cairn/protocol'
 import type { MainApi } from './api.js'
 import { App } from './App.js'
 import { createSessionStore } from './session-store.js'
-import { formatSessionTime, groupSessions } from './SessionList.js'
+import { formatSessionTime, groupSessions, SessionItem } from './SessionList.js'
+import { SessionStoreProvider } from './store-context.js'
 
 afterEach(() => {
   cleanup()
@@ -133,6 +134,65 @@ describe('SessionList', () => {
     expect(screen.getAllByRole('button', { name: '工作空间里的会话' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('region', { name: '项目 work' })).toBeNull()
     expect(screen.queryByRole('region', { name: '项目 demo' })).toBeNull()
+  })
+
+  it('does not idle-prefetch every orphan session when the list loads', async () => {
+    let prefetchSubscribes = 0
+    setup({
+      'project.list': () => ({ projects: [] }),
+      'session.list': () => ({
+        sessions: [
+          summary('s1', '一', 'idle', '/orphan'),
+          summary('s2', '二', 'idle', '/orphan'),
+          summary('s3', '三', 'idle', '/orphan'),
+        ],
+      }),
+      'session.subscribe': (params: { restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false) prefetchSubscribes += 1
+        return { events: [], lastSeq: 0 }
+      },
+    })
+    await screen.findByRole('region', { name: '项目 orphan' })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    })
+    expect(prefetchSubscribes).toBe(0)
+  })
+
+  it('prefetches a session view when its row is hovered', async () => {
+    let prefetchSubscribes = 0
+    const handlers: Record<string, (params: never) => unknown> = {
+      'session.subscribe': (params: { restoreWorkspace?: boolean }) => {
+        if (params.restoreWorkspace === false) prefetchSubscribes += 1
+        return { events: [], lastSeq: 0 }
+      },
+      'session.unsubscribe': () => ({}),
+    }
+    const request = vi.fn(async (method: string, params: unknown) => {
+      const handler = handlers[method]
+      return handler ? handler(params as never) : {}
+    })
+    const api = {
+      ready: () => Promise.resolve(),
+      request,
+      on: () => () => {},
+    } as unknown as MainApi
+    const store = createSessionStore(api)
+    render(
+      <SessionStoreProvider store={store}>
+        <ul>
+          <SessionItem
+            session={summary('s1', '悬停预取', 'idle', '/orphan')}
+            active={false}
+            onSelect={() => {}}
+          />
+        </ul>
+      </SessionStoreProvider>,
+    )
+    const item = await screen.findByRole('listitem')
+    expect(prefetchSubscribes).toBe(0)
+    fireEvent.mouseEnter(sessionButton(item))
+    await waitFor(() => expect(prefetchSubscribes).toBe(1))
   })
 
   it('lists sessions grouped by project with their status and selects one on click', async () => {

@@ -14,9 +14,7 @@
  * - 权限：`permissions` 按 `host.init` 下发的规则（省略时为“询问”模式的预设）与强制拦截判定；
  *   `host.permissions.update` 替换规则，审批时“始终允许”生成的规则立即加入；
  * - 审批：经 `host.approval.request` 请主进程转给界面（`approval-gate.ts`）；
- * - 改动记录：经 `changes.record` 交给主进程（`change-recorder.ts`）；
- * - 检查点（M1-12b）：`host.init` 带 `checkpoints` 且注入了 `openCheckpoints` 时，每轮开始与执行命令前
- *   在项目的影子仓库中创建（`checkpoints.ts`）；否则不创建。
+ * - 改动记录：经 `changes.record` 交给主进程（`change-recorder.ts`）；检查点见 `checkpoints.ts`。
  *
  * 系统提示词（M1-13b，M3-02，M3-07）：`buildSystemPrompt` 组装基础提示词、`host.init` 的自定义说明与环境信息
  * （操作系统、`registerTools` 给出的 shell、工作区、当前日期）。每轮开始再向主进程要一次 `AGENTS.md` 和技能索引，
@@ -52,6 +50,7 @@ import {
   type RetryPolicy,
   type ResolvedModel,
   type RunSupervisor,
+  type HookBus,
   type ToolCheckpoints,
   type ToolRegistry,
 } from '@cairn/core'
@@ -91,6 +90,7 @@ import {
   createHostHookBusForEndpoint,
   createHostToolPipelineHooks,
   createHostTurnHooks,
+  registerHostHookReloadHandler,
 } from './host-hooks.js'
 import { localDate, pinnedSkillBody, sandboxFor } from './host-utils.js'
 import { createMcpLazyController } from './host-mcp-lazy.js'
@@ -232,6 +232,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
    * 拦截，但计划模式仍然只读。
    */
   let permissionMode: PermissionMode = 'ask'
+  let activeHookBus: HookBus | undefined
   const fullAccess = () => permissionMode === 'full-access'
   /** 完全访问时跳过这道守卫；计划模式的守卫不经过这里。 */
   const unlessFullAccess =
@@ -447,6 +448,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       () => run?.runId ?? init.runId,
       now,
     )
+    activeHookBus = hookBus
     const hookBase = hostHookBase(init)
     /** 根运行的权限门 = 引擎 + 根沙箱单元；`host.permissions` 与根流水线用它。 */
     const rootPermissions = rootSandbox
@@ -791,7 +793,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     if (mode) permissionMode = mode
     return {}
   })
-
+  registerHostHookReloadHandler(endpoint, () => activeHookBus)
   endpoint.handle('host.heartbeat', () => ({ ts: now() }))
 
   return { endpoint, permissions: rootGate }

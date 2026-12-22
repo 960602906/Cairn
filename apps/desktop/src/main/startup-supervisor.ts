@@ -30,6 +30,7 @@ import { loadSessionMemory } from './services/session-memory.js'
 import { createMainWorkspaceFileReader } from './services/main-workspace-file.js'
 import { WebServiceError, createWebService } from './services/web-service.js'
 import { applySessionThinkingLevel } from './session-model-config.js'
+import type { HookAdminService } from './services/hook-admin-service.js'
 import { createHookService } from './services/hook-service.js'
 import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
 import { HOST_LOGS_DIR_ENV, hostEnvironment } from '../shared/host-trace.js'
@@ -100,6 +101,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     safeMode: () => Boolean(safeMode),
     secrets: () => credentials.knownSecrets(),
   })
+  const hookAdmin = deps.hookAdmin as HookAdminService | undefined
   const webService = createWebService({
     fetcher: (input, init) =>
       net.fetch(input, {
@@ -175,7 +177,8 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     // 自定义说明（M1-13b）：加入系统提示词；修改后在下次启动宿主时生效
     resolveInstructions: () => settings.instructions(),
     // 用户生命周期 Hooks（M13-04）：项目配置按有效信任过滤，随 host.init 下发
-    resolveHooks: (sessionId) => hooks.forSession(sessionId),
+    resolveHooks: (sessionId) =>
+      hookAdmin ? hookAdmin.configsForSession(sessionId) : hooks.forSession(sessionId),
     // 默认 Shell（M2-09）：同样在下次启动宿主时生效
     resolveShell: () => settings.shell(),
     // 命令沙箱（M5-04）：宿主用同一个策略与能力探测结果注册命令工具
@@ -207,6 +210,20 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     recordSnapshot: (sessionId, snapshot) => {
       inspect.record(sessionId, snapshot)
     },
+    // Hooks 管理（AI 工具 / 设置页开关之后刷新运行中宿主）。
+    ...(hookAdmin
+      ? {
+          hookAdmin: {
+            list: (sessionId: string) => hookAdmin.listForAgent(sessionId),
+            create: (sessionId: string, input: Parameters<HookAdminService['createForAgent']>[1]) =>
+              hookAdmin.createForAgent(sessionId, input),
+            update: (sessionId: string, input: Parameters<HookAdminService['updateForAgent']>[1]) =>
+              hookAdmin.updateForAgent(sessionId, input),
+            delete: (sessionId: string, input: Parameters<HookAdminService['deleteForAgent']>[1]) =>
+              hookAdmin.deleteForAgent(sessionId, input),
+          },
+        }
+      : {}),
     // Agent 管理（AI 工具）：create/update/delete 成功后通知界面刷新 Agent 列表。
     agentAdmin: {
       list: (input) => agents.list(input),

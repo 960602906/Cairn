@@ -175,10 +175,17 @@ describe('FileViewer', () => {
     expect(region.textContent).toContain('2')
   })
 
-  it('scrolls to the requested line and tolerates a line past the end', async () => {
-    const scroll = vi.fn()
+  it('scrolls only the preview container to the requested line and tolerates a line past the end', async () => {
+    // 定位必须只滚预览自身，不触发 scrollIntoView 把可滚动祖先一起带上去。
+    const scrollIntoView = vi.fn()
+    const scrollTo = vi.fn()
     Object.defineProperty(Element.prototype, 'scrollIntoView', {
-      value: scroll,
+      value: scrollIntoView,
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(Element.prototype, 'scrollTo', {
+      value: scrollTo,
       configurable: true,
       writable: true,
     })
@@ -186,15 +193,23 @@ describe('FileViewer', () => {
       const { rerender } = render(renderWithLine(2))
       const region = await screen.findByRole('region', { name: '文件预览：src/index.ts' })
       await waitFor(() => expect(region.textContent).toContain('const b = 2'))
-      await waitFor(() => expect(scroll).toHaveBeenCalled())
-      expect(region.querySelector('[data-line="2"]')?.className).toContain('bg-accent-soft')
+      const line = region.querySelector<HTMLElement>('[data-line="2"]')
+      expect(line?.className).toContain('bg-accent-soft')
+      const scroller = line?.closest<HTMLElement>('.overflow-auto')
+      expect(scroller).toBeTruthy()
+      await waitFor(() => expect(scrollTo).toHaveBeenCalled())
+      expect(scrollTo.mock.contexts[0]).toBe(scroller)
+      expect(scrollTo).toHaveBeenCalledWith({ top: expect.any(Number) })
+      expect(scrollIntoView).not.toHaveBeenCalled()
 
-      scroll.mockClear()
+      scrollTo.mockClear()
       rerender(renderWithLine(99))
       await waitFor(() => expect(region.textContent).toContain('const b = 2'))
-      expect(scroll).not.toHaveBeenCalled()
+      expect(scrollTo).not.toHaveBeenCalled()
+      expect(scrollIntoView).not.toHaveBeenCalled()
     } finally {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+      Reflect.deleteProperty(Element.prototype, 'scrollTo')
     }
   })
 

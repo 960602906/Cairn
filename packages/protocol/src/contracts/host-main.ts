@@ -26,6 +26,8 @@ import { ActivePlan, PromptMode } from '../plan.js'
 import { AskUserRequest, AskUserResponse } from '../questions.js'
 import { DelegationPolicy } from '../delegation.js'
 import { HookConfigSchema } from '../hooks.js'
+import { hostMainAdminMethods } from './host-main-admin.js'
+import { hostHookAdminRequests } from './host-main-hook-admin.js'
 import { ActiveTaskList } from '../task-list.js'
 import { PermissionMode, PermissionRule, ToolCategory, ToolTrust } from '../permissions.js'
 import { TeamPattern } from '../teams.js'
@@ -39,7 +41,6 @@ import { BaseUrl, ModelCompat, ModelProfile, ProviderKind } from '../providers.j
 import { defineSide } from '../rpc.js'
 import { SkillCatalogEntry } from '../skills.js'
 import { McpToolExposure, McpToolLoadingConfig } from '../mcp.js'
-import { hostMainAdminMethods } from './host-main-admin.js'
 import {
   SESSION_MESSAGE_CONTENT_MAX,
   SESSION_MESSAGE_TITLE_MAX,
@@ -213,20 +214,14 @@ export const HostForMain = defineSide({
             secondary: z.array(FolderCheckpointLocationSchema).optional(),
           })
           .optional(),
-        /**
-         * 检查点使用的 Git（M5-03）。省略时宿主使用 PATH 中的 `git`；随包 MinGit 还要带上
-         * `GIT_EXEC_PATH`、`GIT_TEMPLATE_DIR` 与包含同目录 DLL 的 `PATH`。
-         */
+        /** 检查点 Git（M5-03）：省略时用 PATH；随包 MinGit 需附带 `GIT_EXEC_PATH` 等。 */
         git: z
           .object({
             binary: z.string().min(1),
             env: z.record(z.string(), z.string()).optional(),
           })
           .optional(),
-        /**
-         * 命令沙箱（M5-04，ADR-0034）：本会话的策略、能力探测结果与不可用时的行为。省略时（旧主进程）
-         * 宿主不启用命令沙箱，保持现有执行语义。沙箱只覆盖 `run_command` 与 `start_command` 启动的进程树。
-         */
+        /** 命令沙箱（M5-04）：省略时不启用；只覆盖 `run_command` / `start_command` 进程树。 */
         sandbox: z
           .object({
             policy: SandboxPolicy,
@@ -236,10 +231,7 @@ export const HostForMain = defineSide({
             appContainerName: z.string().min(1).optional(),
           })
           .optional(),
-        /**
-         * 这一轮可用的 MCP 工具（M3-09）。宿主只拿到定义；调用经 `host.mcp.call` 交给主进程，
-         * 由主进程的连接管理器执行。
-         */
+        /** MCP 工具（M3-09）：定义下发宿主，调用经 `host.mcp.call` 回主进程。 */
         mcpTools: z.array(McpToolExposure).optional(),
         /** MCP 工具按需懒加载配置（M15-02）；省略时按 `auto`（阈值 15）判定。 */
         mcpToolLoading: McpToolLoadingConfig.optional(),
@@ -296,6 +288,10 @@ export const HostForMain = defineSide({
         /** 切换权限模式时一并下发（ADR-0048）；省略表示模式不变。 */
         permissionMode: PermissionMode.optional(),
       }),
+      result: z.object({}),
+    },
+    'host.hooks.reload': {
+      params: z.object({ hooks: z.array(HookConfigSchema) }),
       result: z.object({}),
     },
     /** 心跳：主进程定期请求，超时视为宿主卡死（架构 §21）。 */
@@ -692,6 +688,7 @@ export const MainForHost = defineSide({
       result: z.object({ cleaned: z.boolean() }),
     },
     ...hostMainAdminMethods,
+    ...hostHookAdminRequests,
     /**
      * 计算隔离工作区中的改动集（M4-09，ADR-0031）：以工作区创建时的基线提交为准，与隔离目录
      * 当前内容比较，生成文件级 diff 并写入 `change_sets`。会话由连接确定。

@@ -31,8 +31,10 @@ function Harness({
   const root = useRef<HTMLDivElement>(null)
   return (
     <>
-      <div data-testid="root" ref={root}>
-        {text}
+      <div data-testid="scroller" style={{ overflowY: 'auto' }}>
+        <div data-testid="root" ref={root}>
+          {text}
+        </div>
       </div>
       <FindBar
         open={open}
@@ -196,10 +198,15 @@ describe('FindBar', () => {
 
     const user = userEvent.setup()
     const { rerender } = renderBar({ open: true })
+    const scroller = screen.getByTestId('scroller')
+    const scrollTo = vi.fn()
+    scroller.scrollTo = scrollTo
     await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
     await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find', expect.anything()))
     await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
-    expect(scrollIntoView).toHaveBeenCalled()
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled())
+    expect(scrollTo.mock.contexts[0]).toBe(scroller)
+    expect(scrollIntoView).not.toHaveBeenCalled()
 
     rerender(
       <I18nextProvider i18n={createI18n('zh-CN')}>

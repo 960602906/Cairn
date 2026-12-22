@@ -10,6 +10,7 @@ import {
   createHostToolPipelineHooks,
   createHostTurnHooks,
   DEFAULT_HOOK_TIMEOUT_MS,
+  registerHostHookReloadHandler,
 } from './host-hooks.js'
 
 const mocks = vi.hoisted(() => ({
@@ -558,5 +559,38 @@ describe('host-hooks：适配器', () => {
     }
     await Promise.all([hooks.afterToolCall(input), hooks.afterToolCall(input)])
     expect(maxActive).toBe(1)
+  })
+})
+
+describe('registerHostHookReloadHandler', () => {
+  it('calls setConfigs on the active bus when present', () => {
+    const setConfigs = vi.fn()
+    let reload: ((params: { hooks: readonly [] }) => Record<string, never>) | undefined
+    registerHostHookReloadHandler(
+      {
+        handle: (_method, handler) => {
+          reload = handler
+        },
+      },
+      () =>
+        ({
+          setConfigs,
+        }) as unknown as HookBus,
+    )
+    reload!({ hooks: [] })
+    expect(setConfigs).toHaveBeenCalledWith([])
+  })
+
+  it('ignores reload when no bus is connected', () => {
+    let reload: ((params: { hooks: readonly [] }) => Record<string, never>) | undefined
+    registerHostHookReloadHandler(
+      {
+        handle: (_method, handler) => {
+          reload = handler
+        },
+      },
+      () => undefined,
+    )
+    expect(() => reload!({ hooks: [] })).not.toThrow()
   })
 })

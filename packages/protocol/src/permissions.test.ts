@@ -34,6 +34,12 @@ describe('PermissionRule', () => {
   })
 
   it('PermissionMode', () => {
-    expect(PermissionMode.options).toEqual(['read-only', 'ask', 'auto', 'full-access'])
+    expect(PermissionMode.options).toEqual([
+      'read-only',
+      'ask',
+      'smart-auto',
+      'auto',
+      'full-access',
+    ])
   })
 })
