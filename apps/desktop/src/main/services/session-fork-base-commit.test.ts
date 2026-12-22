@@ -156,6 +156,36 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
     expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe('c'.repeat(40))
   })
 
+  it('skips turn_end checkpoints that have no resolvable commit', () => {
+    const fallback = 'c'.repeat(40)
+    const events = [
+      ev(
+        6,
+        EventTypes.CHECKPOINT_CREATED,
+        { checkpointId: 'a'.repeat(40), reason: 'turn_start' },
+        't1',
+      ),
+      ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
+      ev(44, EventTypes.CHECKPOINT_CREATED, { reason: 'turn_end', commit: '' }, 't1'),
+      ev(50, EventTypes.CHECKPOINT_CREATED, { checkpointId: fallback, reason: 'turn_start' }, 't2'),
+    ]
+    const prefix = events.filter((e) => e.seq <= 43)
+    expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe(fallback)
+  })
+
+  it('returns undefined when prefix checkpoints never resolve to a commit', () => {
+    const events = [
+      ev(6, EventTypes.CHECKPOINT_CREATED, { reason: 'turn_start' }, 't1'),
+      ev(7, EventTypes.CHECKPOINT_CREATED, { commit: '', checkpointId: '' }, 't1'),
+    ]
+    expect(resolveForkWorktreeBaseCommit(events, events, 7)).toBeUndefined()
+    expect(
+      checkpointCommitFromEvent(
+        ev(1, EventTypes.CHECKPOINT_CREATED, { commit: '', checkpointId: '' }),
+      ),
+    ).toBeUndefined()
+  })
+
   it('M15-05 regression: fork at turn.completed uses turn_end written after completed', () => {
     const init = 'a'.repeat(40)
     const afterTurn1 = 'b'.repeat(40)
