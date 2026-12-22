@@ -309,5 +309,22 @@ describe('session-view/rewind branch coverage', () => {
 
     expect(isRemovedTurn(undefined, new Set(['t1']))).toBe(false)
     expect(isRemovedTurn('t1', new Set(['t1']))).toBe(true)
+
+    // Cover idle run unchanged, compaction/toolOutputOmitted/teamChanges dropped when >= fromSeq
+    const viewDropMeta: SessionView = {
+      ...createSessionView('s1'),
+      runOrder: ['r-idle'],
+      runs: {
+        'r-idle': { runId: 'r-idle', seq: 1, state: 'idle' },
+      },
+      compaction: { seq: 12, at: 500, summary: 'drop' },
+      toolOutputOmitted: { seq: 12, at: 500, count: 1 },
+      teamChanges: [{ seq: 12, at: 500, summary: 'drop' }],
+    } as unknown as SessionView
+    const rewoundDrop = rewindView(viewDropMeta, rewindEvent(10, 'edit', 2000))
+    expect(rewoundDrop.runs['r-idle']?.state).toBe('idle')
+    expect(rewoundDrop.compaction).toBeUndefined()
+    expect(rewoundDrop.toolOutputOmitted).toBeUndefined()
+    expect(rewoundDrop.teamChanges).toBeUndefined()
   })
 })
