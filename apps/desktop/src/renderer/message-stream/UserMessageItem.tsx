@@ -33,6 +33,7 @@ import { sessionMentionCandidates } from '../composer-shared.js'
 import { extractAgents, extractSessions, parseMention, tokenize } from '../composer-tokens.js'
 import { FileTypeIcon } from '../file-icons.js'
 import { linkClass } from '../link-styles.js'
+import { breakLongUnbrokenClass, preWrapBreakClass } from '../text-wrap.js'
 import { lastSegment } from '../paths.js'
 import { useSessionStore } from '../store-context.js'
 import { Button, ConfirmDialog, IconButton, cn } from '../ui/index.js'
@@ -42,8 +43,7 @@ import { textOf } from './model.js'
 const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
 
 /** 用户消息里的 `@` 引用 chip：文件与 Agent 共用一套外观（规范 §6）。 */
-const mentionChipClass =
-  'inline-flex max-w-full items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline'
+const mentionChipClass = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline ${breakLongUnbrokenClass}`
 
 /** 用户区卡片面：气泡、编辑框与删除确认同一档圆角/内距/阴影。 */
 const userCardClass = 'rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1'
@@ -184,7 +184,7 @@ const UserContent = memo(function UserContent({
           <span
             key={token.start}
             data-token="command"
-            className="rounded-xs bg-accent-soft px-0.5 font-mono"
+            className={`rounded-xs bg-accent-soft px-0.5 font-mono ${breakLongUnbrokenClass}`}
           >
             {token.text}
           </span>
@@ -192,7 +192,10 @@ const UserContent = memo(function UserContent({
       }
       if (token.type === 'code') {
         return (
-          <code key={token.start} className="rounded-xs bg-sunk2 px-0.5 font-mono">
+          <code
+            key={token.start}
+            className={`rounded-xs bg-sunk2 px-0.5 font-mono ${breakLongUnbrokenClass}`}
+          >
             {token.text}
           </code>
         )
@@ -241,7 +244,7 @@ const UserContent = memo(function UserContent({
     })
 
   return parts.map((part, index) => (
-    <p key={index} className="whitespace-pre-wrap">
+    <p key={index} className={preWrapBreakClass}>
       {part.type === 'text' ? (
         <>
           {index === 0 &&
@@ -562,9 +565,9 @@ export function UserMessage({
       ) : (
         <div
           data-testid="user-turn-hover"
-          className="group/user-turn flex w-fit max-w-[78%] flex-col items-stretch"
+          className="group/user-turn flex w-fit min-w-0 max-w-[78%] flex-col items-stretch"
         >
-          <div data-message-id={message.messageId} className={`${userCardClass} text-fg`}>
+          <div data-message-id={message.messageId} className={`${userCardClass} min-w-0 text-fg`}>
             <CollapsibleText text={collapseText(message.content)}>
               <UserContent
                 parts={message.content}

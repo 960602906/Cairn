@@ -223,10 +223,20 @@ describe('Markdown 本地文件链接', () => {
     expect(external.getAttribute('href')).toBe('https://example.com/docs')
     expect(external.getAttribute('target')).toBe('_blank')
     expect(external.getAttribute('rel')).toBe('noreferrer')
+    expect(external.className).toContain('[overflow-wrap:anywhere]')
     const mail = getByRole('link', { name: '邮件' })
     expect(mail.getAttribute('href')).toBe('mailto:a@b.com')
     fireEvent.click(external)
     expect(onOpenFile).not.toHaveBeenCalled()
+  })
+
+  it('wraps bare autolink URLs for overflow inside the message column', () => {
+    const longUrl =
+      'http://120.78.154.28:40008/doc.html#/jlt/%E6%B1%A1%E6%9F%93%E7%9B%91%E6%B5%8B/%E6%9F%A5%E8%AF%A2%E6%B1%A1%E6%9F%93%E7%89%A9%E5%AE%9E%E6%97%B6%E6%95%B0%E6%8D%AE'
+    const { getByRole } = render(<Markdown text={longUrl} />)
+    const link = getByRole('link')
+    expect(link.getAttribute('href')).toBe(longUrl)
+    expect(link.className).toContain('[overflow-wrap:anywhere]')
   })
 
   it('renders local links as plain text when path resolution is unavailable', () => {

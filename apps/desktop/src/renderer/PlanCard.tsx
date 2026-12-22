@@ -19,6 +19,7 @@ import { sessionStatus, type PlanView, type TaskItemView } from '@cairn/core'
 import { PLAN_FEEDBACK_MAX, SessionStatuses } from '@cairn/protocol'
 import { StepRow, Spinner, TaskProgress, type StepStatus } from './ProgressCard.js'
 import { useSessionStore } from './store-context.js'
+import { preWrapBreakClass, breakLongUnbrokenClass } from './text-wrap.js'
 import { Button, cn, FloatCard, IconButton } from './ui/index.js'
 
 export { TaskProgress } from './ProgressCard.js'
@@ -385,13 +386,13 @@ export function PlanDetails({
       </section>
       <p className="text-ui text-fg2">
         <span className={cn('block', label)}>{t('plan.risks')}</span>
-        <span className="mt-1.5 block whitespace-pre-wrap">
+        <span className={cn('mt-1.5 block', preWrapBreakClass)}>
           {plan.content.risks.trim() || t('plan.none')}
         </span>
       </p>
       <p className="text-ui text-fg2">
         <span className={cn('block', label)}>{t('plan.verification')}</span>
-        <span className="mt-1.5 block whitespace-pre-wrap">
+        <span className={cn('mt-1.5 block', preWrapBreakClass)}>
           {plan.content.verification.trim() || t('plan.none')}
         </span>
       </p>
@@ -404,7 +405,7 @@ export function PlanDetails({
             />
             {t('plan.markdown')}
           </summary>
-          <pre className="mt-2 whitespace-pre-wrap font-sans text-ui text-fg2">
+          <pre className={cn('mt-2 font-sans text-ui text-fg2', preWrapBreakClass)}>
             {plan.content.markdown}
           </pre>
         </details>
@@ -416,7 +417,7 @@ export function PlanDetails({
         <p className="text-note text-muted">
           {plan.feedback ? t('plan.status.replanned') : t('plan.status.rejected')}
           {plan.feedback && (
-            <span className="mt-1 block text-fg2">
+            <span className={cn('mt-1 block text-fg2', breakLongUnbrokenClass)}>
               {t('plan.feedback', { feedback: plan.feedback })}
             </span>
           )}

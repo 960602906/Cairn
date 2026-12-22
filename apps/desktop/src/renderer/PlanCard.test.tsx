@@ -17,6 +17,7 @@ import {
   planInProgress,
   planPreview,
 } from './PlanCard.js'
+import { preWrapBreakClass } from './text-wrap.js'
 import type { SessionStore } from './session-store.js'
 import { SessionStoreProvider } from './store-context.js'
 
@@ -277,6 +278,26 @@ describe('PlanDetails', () => {
     expect(within(card).getByText('可能漏掉入口')).toBeTruthy()
     expect(within(card).getByText('单测通过')).toBeTruthy()
     expect(within(card).queryByRole('button')).toBeNull()
+  })
+
+  it('wraps long risks and verification copy', () => {
+    const longUrl =
+      'http://120.78.154.28:40008/doc.html#/jlt/%E6%B1%A1%E6%9F%93%E7%9B%91%E6%B5%8B/%E6%9F%A5%E8%AF%A2%E6%B1%A1%E6%9F%93%E7%89%A9%E5%AE%9E%E6%97%B6%E6%95%B0%E6%8D%AE'
+    wrap(
+      <PlanDetails
+        plan={{
+          ...plan,
+          content: { ...plan.content, risks: longUrl, verification: longUrl },
+        }}
+      />,
+    )
+    const card = screen.getByRole('article', { name: '计划' })
+    const nodes = within(card).getAllByText(longUrl)
+    expect(nodes).toHaveLength(2)
+    for (const node of nodes) {
+      expect(node.className).toContain('[overflow-wrap:anywhere]')
+      expect(node.className).toContain(preWrapBreakClass.split(' ')[0])
+    }
   })
 
   it('marks each step with its status and note', () => {

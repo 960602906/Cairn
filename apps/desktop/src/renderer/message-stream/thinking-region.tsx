@@ -2,6 +2,7 @@
 import { ChevronRight, Lightbulb } from 'lucide-react'
 import { memo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { preWrapBreakClass } from '../text-wrap.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from '../ui/index.js'
 
 export function ThinkingBody({
@@ -15,7 +16,7 @@ export function ThinkingBody({
     <div
       data-thinking-body=""
       className={cn(
-        'mt-1 mb-1.5 ml-step-indent border-l-hairline border-l-hair pl-3 text-ui leading-relaxed whitespace-pre-wrap text-faint',
+        `mt-1 mb-1.5 ml-step-indent border-l-hairline border-l-hair pl-3 text-ui leading-relaxed text-faint ${preWrapBreakClass}`,
         streaming && 'stream-caret-anchor',
       )}
     >

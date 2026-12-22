@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { memoryProposalsForComposer, type MemoryProposalView, type MessageView } from '@cairn/core'
 import { MemorySpine } from './memory-visuals.js'
 import { useSessionStore } from './store-context.js'
+import { preWrapBreakClass } from './text-wrap.js'
 import { Button, cn, FloatCard, floatChipClass } from './ui/index.js'
 
 const NONE: readonly MemoryProposalView[] = []
@@ -77,7 +78,7 @@ function MemoryProposalItem({
               {t(`memory.scope.${proposal.scope}`)}
             </span>
           )}
-          <p className="whitespace-pre-wrap text-body text-fg">{proposal.content}</p>
+          <p className={cn('text-body text-fg', preWrapBreakClass)}>{proposal.content}</p>
         </div>
       </div>
       <div className="flex shrink-0 justify-end gap-1.5 sm:flex-col sm:justify-start">

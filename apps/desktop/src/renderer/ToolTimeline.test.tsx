@@ -424,6 +424,18 @@ describe('ToolStep：完成态', () => {
     expect(node.getAttribute('class')).toContain('text-danger')
   })
 
+  it('wraps inline tool errors instead of overflowing the message column', () => {
+    const { getByRole } = step({
+      tool: tool({
+        status: 'failed',
+        error: { code: 'TOOL_FAILED', message: 'failed' },
+      }),
+    })
+    const note = getByRole('note')
+    expect(note.textContent).toContain('TOOL_FAILED')
+    expect(note.className).toContain('[overflow-wrap:anywhere]')
+  })
+
   it('执行中的节点用强调色并轻微闪烁', () => {
     const { container } = step({ tool: tool({ status: 'running' }) })
     const node = container.querySelector(

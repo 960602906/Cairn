@@ -7,13 +7,14 @@
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { tokenize, type ComposerTokenType } from './composer-tokens.js'
+import { breakLongUnbrokenClass, preWrapBreakClass } from './text-wrap.js'
 import { cn } from './ui/index.js'
 
 const TOKEN_CLASS: Readonly<Record<Exclude<ComposerTokenType, 'text'>, string>> = {
   command: 'rounded-xs bg-accent-soft',
   mention: 'rounded-xs bg-accent-soft text-accent',
   code: 'rounded-xs bg-sunk2',
-  url: 'underline decoration-hair2 underline-offset-[3px]',
+  url: `underline decoration-hair2 underline-offset-[3px] ${breakLongUnbrokenClass}`,
 }
 
 export interface ComposerHighlightProps {
@@ -51,7 +52,7 @@ export function ComposerHighlight({ text, commands, textarea, className }: Compo
 
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div ref={layer} data-composer-highlight className={cn('whitespace-pre-wrap', className)}>
+      <div ref={layer} data-composer-highlight className={cn(preWrapBreakClass, className)}>
         {tokenize(text, { commands }).map((token) =>
           token.type === 'text' ? (
             token.text

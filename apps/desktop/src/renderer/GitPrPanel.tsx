@@ -16,6 +16,7 @@ import {
 } from '@cairn/protocol'
 import { COMPOSER_INSERT_EVENT } from './layout/shortcuts.js'
 import { useSessionStore } from './store-context.js'
+import { preWrapBreakClass } from './text-wrap.js'
 import { Badge, Button, Checkbox, PanelEmpty, Spinner, cn } from './ui/index.js'
 
 const CHECK_DOT_CLASS = {
@@ -276,7 +277,7 @@ export function GitPrPanel({
               {pr.comments.map((comment, idx) => (
                 <li key={`${comment.author}-${idx}`} className="px-3 py-2 text-note">
                   <p className="font-medium text-fg">@{comment.author}</p>
-                  <p className="mt-0.5 whitespace-pre-wrap text-fg2">{comment.body}</p>
+                  <p className={cn('mt-0.5 text-fg2', preWrapBreakClass)}>{comment.body}</p>
                 </li>
               ))}
             </ul>
