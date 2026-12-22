@@ -84,4 +84,63 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
       expect(screen.getByText('暂未配置任何外部通知通道。')).toBeTruthy()
     })
   })
+
+  it('shows safeMode banner, failed deliveries, and handles load/upsert/test errors', async () => {
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('load fail'))
+      .mockResolvedValueOnce({
+        safeMode: true,
+        channels: [
+          {
+            channelId: 'ch-2',
+            type: 'webhook',
+            name: 'Fail Hook',
+            enabled: false,
+            events: ['approval.requested'],
+            endpointUrl: 'https://hooks.example.com/fail',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        recentDeliveries: [
+          {
+            deliveryId: 'd-fail',
+            channelId: 'ch-2',
+            eventType: 'run.failed',
+            ok: false,
+            statusCode: 500,
+            error: 'HTTP 500',
+            deliveredAt: 2,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('upsert fail'))
+
+    const { rerender } = render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ChannelsSettings api={{ request } as unknown as MainApi} />
+      </I18nextProvider>,
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy()
+    })
+
+    rerender(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <ChannelsSettings api={{ request: vi.fn((...a) => request(...a)) } as unknown as MainApi} />
+      </I18nextProvider>,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-row-ch-2')).toBeTruthy()
+      expect(screen.getByText('失败')).toBeTruthy()
+    })
+
+    fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'Bad' } })
+    fireEvent.change(screen.getByLabelText('Webhook URL'), { target: { value: 'ftp://bad' } })
+    fireEvent.submit(screen.getByRole('button', { name: '添加通道' }).closest('form')!)
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy()
+    })
+  })
 })

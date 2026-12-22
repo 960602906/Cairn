@@ -152,5 +152,71 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
     )
     expect(sanitized.summary.length).toBe(500)
     expect(sanitized.summary.endsWith('…')).toBe(true)
+
+    // Network error exhausts retries -> ok: false
+    const fetchThrow = vi.fn<typeof fetch>().mockRejectedValue(new Error('ECONNREFUSED'))
+    const failNet = await deliverWebhook({
+      url: 'https://hooks.example.com/test',
+      payload: { eventType: 'goal.failed', summary: 'net', ts: 1 },
+      fetchImpl: fetchThrow,
+      retryBaseDelayMs: 1,
+      maxAttempts: 2,
+    })
+    expect(failNet.ok).toBe(false)
+    expect(failNet.error).toContain('ECONNREFUSED')
+
+    // ChannelService edge cases: missing channel on test(), disabled channel, non-matching event, desktop channel
+    const dbDir2 = mkdtempSync(join(tmpdir(), 'cairn-channels-edge-'))
+    dirs.push(dbDir2)
+    const storage2 = openSqliteStorage({ file: join(dbDir2, 'cairn.db') })
+    try {
+      const svc2 = createChannelService({
+        storage: storage2,
+        fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response('ok', { status: 200 })),
+      })
+      await expect(svc2.test('missing-ch')).rejects.toThrow(/not_found/)
+
+      // Disabled channel skipped
+      svc2.upsert({
+        type: 'webhook',
+        name: 'Disabled',
+        enabled: false,
+        events: ['goal.completed'],
+        endpointUrl: 'https://hooks.example.com/off',
+      })
+      // Active webhook channel
+      const { channel: actCh } = svc2.upsert({
+        type: 'webhook',
+        name: 'Active Hook',
+        enabled: true,
+        events: ['goal.completed'],
+        endpointUrl: 'https://hooks.example.com/on',
+      })
+      // Non-matching event skipped
+      expect(await svc2.notify({ eventType: 'run.failed', summary: 'no match', ts: 1 })).toEqual([])
+      // Matching event delivers
+      const actLogs = await svc2.notify({
+        eventType: 'goal.completed',
+        summary: 'all done',
+        ts: 2,
+      })
+      expect(actLogs).toHaveLength(1)
+      expect(actLogs[0]?.ok).toBe(true)
+
+      // Update existing channel
+      svc2.upsert({
+        channelId: actCh.channelId,
+        type: 'webhook',
+        name: 'Active Hook Renamed',
+        enabled: true,
+        events: ['goal.completed'],
+        endpointUrl: 'https://hooks.example.com/on',
+      })
+      expect(svc2.list().channels.find((c) => c.channelId === actCh.channelId)?.name).toBe(
+        'Active Hook Renamed',
+      )
+    } finally {
+      storage2.close()
+    }
   })
 })
