@@ -34,9 +34,7 @@ export const PluginCatalogSchema = z.object({
 export type PluginCatalog = z.infer<typeof PluginCatalogSchema>
 
 /** 用户配置的目录 URL，未配置时回退官方默认目录。 */
-export function resolvePluginCatalogUrl(
-  configured: string | undefined,
-): string {
+export function resolvePluginCatalogUrl(configured: string | undefined): string {
   const trimmed = configured?.trim()
   return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_PLUGIN_CATALOG_URL
 }

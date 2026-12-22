@@ -50,10 +50,7 @@ import { isFolderCwd, sameCommandCwd } from './services/command-cwd.js'
 import { createCheckpointService } from './services/checkpoint-service.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { createLocalKeyStore } from './services/credential-store.js'
-import {
-  createScheduleService,
-  type ScheduleService,
-} from './services/schedule-service.js'
+import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createStartupMessages } from './startup-messages.js'
 import { createInspectService } from './services/inspect-service.js'
@@ -434,9 +431,7 @@ const { supervisor, hooks, warmHost, disposeHost } = createStartupSupervisor({
   workspaces,
   ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
   pluginScopedRules: (projectId: string | undefined) =>
-    projectId === undefined
-      ? undefined
-      : pluginRuntimeRefs.pluginScopedRulesRef.current(projectId),
+    projectId === undefined ? undefined : pluginRuntimeRefs.pluginScopedRulesRef.current(projectId),
 })
 
 const sessions = createStartupSessionManager({
@@ -577,8 +572,9 @@ const files = createFileService({
 })
 /** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
 const scheduleNotifierRef: { openSession?: (sessionId: string) => void } = {}
-const scheduleChannelFinishedRef: Parameters<typeof installProductionGateway>[0]['scheduleChannelFinishedRef'] =
-  {}
+const scheduleChannelFinishedRef: Parameters<
+  typeof installProductionGateway
+>[0]['scheduleChannelFinishedRef'] = {}
 const openActivitySessionWhenReadyRef: {
   current?: (open: () => void) => void
 } = {}

@@ -127,8 +127,7 @@ export function loadPluginSkills(
       const sha256 = createHash('sha256').update(markdown, 'utf8').digest('hex')
       const parsed = parseRuleFrontmatter(markdown)
       const body = parsed.body.trim() || markdown.trim()
-      const description =
-        parsed.description?.trim() || firstLineDescription(body) || 'Plugin skill'
+      const description = parsed.description?.trim() || firstLineDescription(body) || 'Plugin skill'
       const namespacedName = pluginNamespaceSkill(bundle.pluginId, slug)
       const skill: SkillPackage = {
         name: namespacedName,

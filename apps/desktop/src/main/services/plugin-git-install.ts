@@ -110,7 +110,11 @@ export async function materializePluginGitCheckout(input: {
 }
 
 /** 卸载时删除受管缓存目录（零残留）。 */
-export function removePluginCacheDir(cacheRoot: string, pluginId: string, installPath: string): void {
+export function removePluginCacheDir(
+  cacheRoot: string,
+  pluginId: string,
+  installPath: string,
+): void {
   const expected = path.join(cacheRoot, pluginCacheDirName(pluginId))
   const normalizedInstall = path.resolve(installPath)
   if (!normalizedInstall.startsWith(path.resolve(expected))) return

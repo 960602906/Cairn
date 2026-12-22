@@ -3,7 +3,10 @@ import { shell } from 'electron'
 import type { ScheduledTaskRecord, ScheduledTaskRunRecord } from '@cairn/storage'
 import { createStartupDiagnostics } from './startup-diagnostics.js'
 import type { StartupChannelWiringOptions } from './startup-channel-wiring.js'
-import { installStartupGatewayWithChannelWiring, type StartupGatewayDeps } from './startup-gateway.js'
+import {
+  installStartupGatewayWithChannelWiring,
+  type StartupGatewayDeps,
+} from './startup-gateway.js'
 
 export type GatewayServiceDeps = Omit<
   StartupGatewayDeps,

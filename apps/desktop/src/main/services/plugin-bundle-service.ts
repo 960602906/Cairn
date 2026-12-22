@@ -324,7 +324,9 @@ export function createPluginBundleService(
         .list()
         .find((record) => record.sourceType === 'git' && record.sourceRef === normalizedRef)
       const checkoutPluginId =
-        cachePluginId ?? existingByRef?.pluginId ?? createHash('sha256').update(normalizedRef).digest('hex').slice(0, 16)
+        cachePluginId ??
+        existingByRef?.pluginId ??
+        createHash('sha256').update(normalizedRef).digest('hex').slice(0, 16)
       const { pluginRoot } = await materializePluginGitCheckout({
         git: options.git,
         cacheRoot: options.cacheRoot,
@@ -446,8 +448,7 @@ export function createPluginBundleService(
     },
 
     setCatalogUrl({ catalogUrl }) {
-      const next =
-        catalogUrl === null || catalogUrl.trim() === '' ? undefined : catalogUrl.trim()
+      const next = catalogUrl === null || catalogUrl.trim() === '' ? undefined : catalogUrl.trim()
       options.setCatalogUrl?.(next)
       return {
         ok: true,
@@ -457,9 +458,7 @@ export function createPluginBundleService(
     },
 
     async fetchCatalog(params) {
-      const url = resolvePluginCatalogUrl(
-        params.catalogUrl?.trim() || options.getCatalogUrl?.(),
-      )
+      const url = resolvePluginCatalogUrl(params.catalogUrl?.trim() || options.getCatalogUrl?.())
       const catalog = await fetchPluginCatalog(url, options.fetchImpl)
       return { catalog }
     },

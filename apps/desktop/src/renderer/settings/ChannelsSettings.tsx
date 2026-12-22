@@ -2,7 +2,15 @@
  * 设置页「通知与远程控制」（ADR-0073，M16-02 / M16-03）。
  */
 import { Bell, Globe, MessageSquare, PauseCircle, Plus, Send, Trash2, Webhook } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   EventTypes,
@@ -190,7 +198,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
       const events = applyBidirectional(
         form.bidirectional,
         form.channelType,
-        form.selectedEvents.length > 0 ? form.selectedEvents : defaultEventsForType(form.channelType),
+        form.selectedEvents.length > 0
+          ? form.selectedEvents
+          : defaultEventsForType(form.channelType),
       )
       await client.request('channels.upsert', {
         channelId,
@@ -306,7 +316,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
             />
             <div>
               <p className="text-ui font-medium text-fg">
-                {remote.paused ? t('channels.remote.statusPaused') : t('channels.remote.statusActive')}
+                {remote.paused
+                  ? t('channels.remote.statusPaused')
+                  : t('channels.remote.statusActive')}
               </p>
               <p className="text-note text-muted">{t('channels.remote.tokenPolicy')}</p>
               <p className="text-caption text-faint">
@@ -364,7 +376,10 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                     <p className="mt-0.5 text-caption text-muted">{securitySummary(ch)}</p>
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {ch.events.map((ev) => (
-                        <span key={ev} className="rounded-pill bg-sunk/80 px-2 py-0.5 font-mono text-caption text-muted">
+                        <span
+                          key={ev}
+                          className="rounded-pill bg-sunk/80 px-2 py-0.5 font-mono text-caption text-muted"
+                        >
                           {t(`channels.events.${ev}`)}
                         </span>
                       ))}
@@ -376,11 +391,21 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                       onCheckedChange={(checked) => void handleToggleEnabled(ch, checked)}
                       aria-label={t('channels.action.enable')}
                     />
-                    <Button type="button" size="sm" variant="ghost" onClick={() => void handleTest(ch.channelId)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void handleTest(ch.channelId)}
+                    >
                       <Send className="size-3.5" />
                       {t('channels.action.test')}
                     </Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => openEditForm(ch)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => openEditForm(ch)}
+                    >
                       {t('channels.action.edit')}
                     </Button>
                     <Button
@@ -401,7 +426,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
       </SettingsCard>
 
       {formOpen && (
-        <SettingsCard aria-label={editingId ? t('channels.form.editTitle') : t('channels.form.addTitle')}>
+        <SettingsCard
+          aria-label={editingId ? t('channels.form.editTitle') : t('channels.form.addTitle')}
+        >
           <h3 className="text-heading text-fg">
             {editingId ? t('channels.form.editTitle') : t('channels.form.addTitle')}
           </h3>
@@ -494,9 +521,7 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                   <input
                     type="checkbox"
                     checked={form.bidirectional}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, bidirectional: e.target.checked }))
-                    }
+                    onChange={(e) => setForm((p) => ({ ...p, bidirectional: e.target.checked }))}
                   />
                   <span>
                     <span className="font-medium">{t('channels.form.bidirectionalLabel')}</span>
@@ -508,7 +533,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
               </>
             )}
             <fieldset className="flex flex-col gap-1.5">
-              <legend className="text-note font-medium text-fg2">{t('channels.form.events')}</legend>
+              <legend className="text-note font-medium text-fg2">
+                {t('channels.form.events')}
+              </legend>
               <div className="flex flex-wrap gap-2">
                 {ALL_EVENTS.map((eventType) => (
                   <button
@@ -561,7 +588,9 @@ export function ChannelsSettings({ api }: ChannelsSettingsProps) {
                     <td className="py-1.5 pr-3 font-mono tabular text-muted">
                       {new Date(d.deliveredAt).toISOString()}
                     </td>
-                    <td className="py-1.5 pr-3">{channelNameById.get(d.channelId) ?? d.channelId}</td>
+                    <td className="py-1.5 pr-3">
+                      {channelNameById.get(d.channelId) ?? d.channelId}
+                    </td>
                     <td className="py-1.5 pr-3 font-mono">{t(`channels.events.${d.eventType}`)}</td>
                     <td className="py-1.5 pr-3">
                       {d.ok ? (

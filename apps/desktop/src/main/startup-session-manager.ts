@@ -45,8 +45,17 @@ export function createStartupSessionManager(
     >
   >,
 ): SessionManager {
-  const { storage, events, supervisor, readBlob, runDefaults, resolveAgent, resolveSessionAgent, resolveTeam, resolveTeamAgent } =
-    options
+  const {
+    storage,
+    events,
+    supervisor,
+    readBlob,
+    runDefaults,
+    resolveAgent,
+    resolveSessionAgent,
+    resolveTeam,
+    resolveTeamAgent,
+  } = options
   return createSessionManager({
     storage,
     events,

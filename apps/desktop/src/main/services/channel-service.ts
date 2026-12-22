@@ -63,10 +63,7 @@ export interface ChannelService {
   test(channelId: string): Promise<{ readonly delivery: ChannelDeliveryLog }>
   notify(payload: ChannelNotificationPayload): Promise<ChannelDeliveryLog[]>
   /** 向单个通道投递（用于按通道签发远程审批令牌等不同负载）。 */
-  deliver(
-    channelId: string,
-    payload: ChannelNotificationPayload,
-  ): Promise<ChannelDeliveryLog>
+  deliver(channelId: string, payload: ChannelNotificationPayload): Promise<ChannelDeliveryLog>
   registerAdapter(type: ChannelType, adapter: ChannelSendAdapter): void
 }
 

@@ -1,7 +1,10 @@
 /** 插件包运行时接线（M16-01）：与技能、Hooks、MCP、Agent 与宿主规则 RPC 共享同一服务实例。 */
 import type { GitRunner } from '@cairn/checkpoint'
 import type { Storage } from '@cairn/storage'
-import { createPluginBundleService, type PluginBundleService } from './services/plugin-bundle-service.js'
+import {
+  createPluginBundleService,
+  type PluginBundleService,
+} from './services/plugin-bundle-service.js'
 import {
   assemblePluginScopedRules,
   loadPluginHooks,

@@ -17,10 +17,7 @@ import {
 } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import type { PluginBundleService } from './plugin-bundle-service.js'
-import {
-  activeBundlesOf,
-  loadPluginSlashCommands,
-} from './plugin-bundle-contributions.js'
+import { activeBundlesOf, loadPluginSlashCommands } from './plugin-bundle-contributions.js'
 import {
   expandSlashCommandTemplate,
   scanSlashCommandRoot,

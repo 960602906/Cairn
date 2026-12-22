@@ -356,7 +356,9 @@ export function registerPluginHandlers(
     return result
   }
   endpoint.handle('plugins.list', (params) => requireService().list(params))
-  endpoint.handle('plugins.install', (params) => afterChange(() => requireService().install(params)))
+  endpoint.handle('plugins.install', (params) =>
+    afterChange(() => requireService().install(params)),
+  )
   endpoint.handle('plugins.setEnabled', (params) =>
     afterChange(() => requireService().setEnabled(params)),
   )

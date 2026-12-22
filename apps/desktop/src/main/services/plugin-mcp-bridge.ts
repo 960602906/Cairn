@@ -52,9 +52,7 @@ export function createPluginMcpBridge(options: PluginMcpBridgeOptions): PluginMc
   const rebuildExposures = (): McpToolExposure[] => {
     const used = new Set<string>()
     const result: McpToolExposure[] = []
-    for (const item of [...tracked.values()].sort((a, b) =>
-      a.serverId.localeCompare(b.serverId),
-    )) {
+    for (const item of [...tracked.values()].sort((a, b) => a.serverId.localeCompare(b.serverId))) {
       const state = options.manager.get(item.serverId)
       if (state?.status !== 'connected') continue
       for (const tool of state.tools) {
@@ -74,7 +72,9 @@ export function createPluginMcpBridge(options: PluginMcpBridgeOptions): PluginMc
   return {
     async refresh(bundles) {
       const specs = loadPluginMcpSpecs(bundles)
-      const nextSig = specs.map((s) => `${s.serverId}:${JSON.stringify(s.spec.transport)}`).join('|')
+      const nextSig = specs
+        .map((s) => `${s.serverId}:${JSON.stringify(s.spec.transport)}`)
+        .join('|')
       if (nextSig === signatures) return
       for (const serverId of tracked.keys()) {
         options.manager.remove(serverId)

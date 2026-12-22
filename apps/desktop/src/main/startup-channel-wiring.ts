@@ -14,10 +14,7 @@ import type { SessionEventService } from './services/event-service.js'
 import type { ChannelService } from './services/channel-service.js'
 import type { ApprovalService } from './services/approval-service.js'
 import type { RemoteApprovalBroker } from './services/remote-approval-broker.js'
-import {
-  processTelegramUpdates,
-  type TelegramUpdate,
-} from './services/telegram-channel.js'
+import { processTelegramUpdates, type TelegramUpdate } from './services/telegram-channel.js'
 import { createChannelService } from './services/channel-service.js'
 import { createRemoteApprovalBroker } from './services/remote-approval-broker.js'
 import { sendFeishuNotification } from './services/feishu-channel.js'
@@ -42,19 +39,14 @@ export function isTelegramPrivateChatUpdate(update: TelegramUpdate): boolean {
   return chat.type === 'private'
 }
 
-export function filterTelegramPrivateUpdates(
-  updates: readonly TelegramUpdate[],
-): TelegramUpdate[] {
+export function filterTelegramPrivateUpdates(updates: readonly TelegramUpdate[]): TelegramUpdate[] {
   return updates.filter(isTelegramPrivateChatUpdate)
 }
 
 export function createChannelRuntime(options: {
   readonly storage: Pick<Storage, 'notificationChannels'>
   readonly credentials: CredentialProvider
-  readonly approvals: Pick<
-    ApprovalService,
-    'resolve'
-  >
+  readonly approvals: Pick<ApprovalService, 'resolve'>
   readonly sessions: {
     abort(params: { sessionId: string }): unknown
     pauseGoal(params: { sessionId: string }): unknown
@@ -94,8 +86,7 @@ function sessionMeta(
 ): Pick<ChannelNotificationPayload, 'projectId' | 'projectName' | 'sessionTitle'> {
   const session = storage.sessions.get(sessionId)
   const projectId = session?.projectId
-  const project =
-    projectId === undefined ? undefined : storage.projects.get(projectId)
+  const project = projectId === undefined ? undefined : storage.projects.get(projectId)
   return {
     ...(projectId === undefined ? {} : { projectId }),
     ...(project?.name ? { projectName: project.name } : {}),
@@ -135,9 +126,7 @@ export function mapSessionEventToChannelAction(
     case EventTypes.APPROVAL_REQUESTED: {
       const toolCallId = event.payload.toolCallId
       const pendingTool = batch.find(
-        (item) =>
-          item.type === EventTypes.TOOL_REQUESTED &&
-          item.payload.toolCallId === toolCallId,
+        (item) => item.type === EventTypes.TOOL_REQUESTED && item.payload.toolCallId === toolCallId,
       )
       const name =
         toolCallId && pendingTool?.type === EventTypes.TOOL_REQUESTED
@@ -224,9 +213,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
   let trackedApprovals = new Set<string>()
 
   const syncApprovalRevocations = () => {
-    const current = new Set(
-      options.approvals.list().map((entry) => entry.request.approvalId),
-    )
+    const current = new Set(options.approvals.list().map((entry) => entry.request.approvalId))
     for (const approvalId of trackedApprovals) {
       if (!current.has(approvalId)) options.remoteBroker.revokeApproval(approvalId)
     }
@@ -251,9 +238,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
       .list()
       .find((entry) => entry.request.approvalId === event.payload.approvalId)
     const toolName = pending?.request.tool.name
-    const targetSummary = pending
-      ? toolTargetSummary(pending.request.targets)
-      : undefined
+    const targetSummary = pending ? toolTargetSummary(pending.request.targets) : undefined
     const summary =
       pending?.request.preview?.summary ??
       (toolName ? `Approval required for ${toolName}` : mapped.summary)
@@ -267,11 +252,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
       ...(targetSummary ? { targetSummary } : {}),
       ...meta,
     }
-    const targets = channelsForEvent(
-      options.storage,
-      EventTypes.APPROVAL_REQUESTED,
-      meta.projectId,
-    )
+    const targets = channelsForEvent(options.storage, EventTypes.APPROVAL_REQUESTED, meta.projectId)
     await Promise.all(
       targets.map(async (channel) => {
         let payload = base
@@ -363,8 +344,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
             secret = undefined
           }
           if (!secret) return
-          const baseUrl =
-            channel.endpointUrl?.replace(/\/$/, '') || 'https://api.telegram.org'
+          const baseUrl = channel.endpointUrl?.replace(/\/$/, '') || 'https://api.telegram.org'
           const offset = telegramOffsets.get(channel.channelId)
           const query = new URLSearchParams({
             timeout: '25',
@@ -372,9 +352,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
           })
           const fetchFn = options.fetchImpl ?? fetch
           try {
-            const res = await fetchFn(
-              `${baseUrl}/bot${secret}/getUpdates?${query.toString()}`,
-            )
+            const res = await fetchFn(`${baseUrl}/bot${secret}/getUpdates?${query.toString()}`)
             if (!res.ok) return
             const body = (await res.json()) as {
               readonly ok?: boolean
@@ -408,9 +386,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
     start() {
       if (!stopped) return
       stopped = false
-      trackedApprovals = new Set(
-        options.approvals.list().map((entry) => entry.request.approvalId),
-      )
+      trackedApprovals = new Set(options.approvals.list().map((entry) => entry.request.approvalId))
       unsubscribeEvents = options.events.subscribe(handleBatch)
       unsubscribeApprovals = options.approvals.subscribe(() => syncApprovalRevocations())
       restartTelegramPolling()

@@ -149,7 +149,8 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
       if (catalogFilter === 'text_only' && entryHasExecutable(entry)) return false
       if (catalogFilter === 'executable' && !entryHasExecutable(entry)) return false
       if (q === '') return true
-      const hay = `${entry.name} ${entry.id} ${entry.description} ${(entry.tags ?? []).join(' ')}`.toLocaleLowerCase()
+      const hay =
+        `${entry.name} ${entry.id} ${entry.description} ${(entry.tags ?? []).join(' ')}`.toLocaleLowerCase()
       return hay.includes(q)
     })
   }, [catalogEntries, catalogFilter, catalogQuery])
@@ -306,16 +307,23 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
 
       <SettingsCard aria-label={t('plugins.source.cardTitle')}>
         <div className="flex flex-col gap-3">
-          <ResourceHeader title={t('plugins.source.cardTitle')} hint={t('plugins.source.cardHint')} />
+          <ResourceHeader
+            title={t('plugins.source.cardTitle')}
+            hint={t('plugins.source.cardHint')}
+          />
           <div className="rounded-item border border-line bg-sunk/30 px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-2 text-ui text-fg">
               <span className="font-medium">
-                {usingOfficialDefault ? t('plugins.source.officialLabel') : t('plugins.source.customLabel')}
+                {usingOfficialDefault
+                  ? t('plugins.source.officialLabel')
+                  : t('plugins.source.customLabel')}
               </span>
               <span className="text-muted">·</span>
               <span className="font-mono text-caption text-muted">{OFFICIAL_REPO_SLUG}</span>
             </div>
-            <p className="mt-1 break-all font-mono text-caption text-muted">{effectiveCatalogUrl}</p>
+            <p className="mt-1 break-all font-mono text-caption text-muted">
+              {effectiveCatalogUrl}
+            </p>
             <p className="mt-1 text-caption text-faint">{catalogSyncLabel}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -352,7 +360,9 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
           {manageSourcesOpen && (
             <div className="flex flex-col gap-2 rounded-item border border-line bg-paper p-3">
               <label className="flex flex-col gap-1">
-                <span className="text-caption text-muted">{t('plugins.source.customUrlLabel')}</span>
+                <span className="text-caption text-muted">
+                  {t('plugins.source.customUrlLabel')}
+                </span>
                 <input
                   type="url"
                   value={customCatalogDraft}
@@ -426,7 +436,10 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
       </SettingsCard>
 
       <SettingsCard aria-label={t('plugins.installed.cardTitle')}>
-        <ResourceHeader title={t('plugins.installed.cardTitle')} hint={t('plugins.installed.cardHint')} />
+        <ResourceHeader
+          title={t('plugins.installed.cardTitle')}
+          hint={t('plugins.installed.cardHint')}
+        />
         {plugins.length === 0 ? (
           <p className="text-note text-muted">{t('plugins.empty')}</p>
         ) : (
@@ -450,7 +463,11 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                         aria-label={t('plugins.installed.expand')}
                         onClick={() => setExpandedId(expanded ? null : plugin.id)}
                       >
-                        {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                        {expanded ? (
+                          <ChevronDown className="size-4" />
+                        ) : (
+                          <ChevronRight className="size-4" />
+                        )}
                       </button>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -458,7 +475,11 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                           <span className="font-mono text-caption text-muted">
                             {t('plugins.version', { version: plugin.version })}
                           </span>
-                          <TrustBadge trustState={plugin.trustState} hasExecutable={caps.hasExecutable} t={t} />
+                          <TrustBadge
+                            trustState={plugin.trustState}
+                            hasExecutable={caps.hasExecutable}
+                            t={t}
+                          />
                         </div>
                         <p className="mt-0.5 font-mono text-caption text-muted">
                           {git.repo ?? plugin.sourceRef}
@@ -466,12 +487,30 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                           {git.subpath ? ` / ${git.subpath}` : ''}
                         </p>
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          <CapabilityPill label={t('plugins.pill.skills')} count={caps.skills.length} />
-                          <CapabilityPill label={t('plugins.pill.rules')} count={caps.rules.length} />
-                          <CapabilityPill label={t('plugins.pill.commands')} count={caps.commands.length} />
-                          <CapabilityPill label={t('plugins.pill.agents')} count={caps.agents.length} />
-                          <CapabilityPill label={t('plugins.pill.hooks')} count={caps.hookCommands.length} />
-                          <CapabilityPill label={t('plugins.pill.mcp')} count={caps.mcpServers.length} />
+                          <CapabilityPill
+                            label={t('plugins.pill.skills')}
+                            count={caps.skills.length}
+                          />
+                          <CapabilityPill
+                            label={t('plugins.pill.rules')}
+                            count={caps.rules.length}
+                          />
+                          <CapabilityPill
+                            label={t('plugins.pill.commands')}
+                            count={caps.commands.length}
+                          />
+                          <CapabilityPill
+                            label={t('plugins.pill.agents')}
+                            count={caps.agents.length}
+                          />
+                          <CapabilityPill
+                            label={t('plugins.pill.hooks')}
+                            count={caps.hookCommands.length}
+                          />
+                          <CapabilityPill
+                            label={t('plugins.pill.mcp')}
+                            count={caps.mcpServers.length}
+                          />
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-2">
@@ -485,16 +524,30 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                                 : t('plugins.action.enable')
                             }
                           />
-                          <span>{plugin.enabledGlobal ? t('plugins.action.disable') : t('plugins.action.enable')}</span>
+                          <span>
+                            {plugin.enabledGlobal
+                              ? t('plugins.action.disable')
+                              : t('plugins.action.enable')}
+                          </span>
                         </label>
                         <div className="flex flex-wrap justify-end gap-1">
                           {caps.hasExecutable && plugin.trustState !== 'trusted' && (
-                            <Button type="button" size="sm" variant="primary" onClick={() => void handleTrust(plugin)}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              onClick={() => void handleTrust(plugin)}
+                            >
                               {t('plugins.action.trust')}
                             </Button>
                           )}
                           {caps.hasExecutable && plugin.trustState === 'trusted' && (
-                            <Button type="button" size="sm" variant="ghost" onClick={() => void handleRevoke(plugin)}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void handleRevoke(plugin)}
+                            >
                               {t('plugins.action.revoke')}
                             </Button>
                           )}
@@ -516,25 +569,38 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                           <p>{t('plugins.capability.skills', { items: caps.skills.join(', ') })}</p>
                         )}
                         {caps.rules.length > 0 && (
-                          <p>{t('plugins.capability.rules', { count: caps.rules.length })}: {caps.rules.join(', ')}</p>
+                          <p>
+                            {t('plugins.capability.rules', { count: caps.rules.length })}:{' '}
+                            {caps.rules.join(', ')}
+                          </p>
                         )}
                         {caps.commands.length > 0 && (
-                          <p>{t('plugins.capability.commands', { items: caps.commands.join(', ') })}</p>
+                          <p>
+                            {t('plugins.capability.commands', { items: caps.commands.join(', ') })}
+                          </p>
                         )}
                         {caps.agents.length > 0 && (
                           <p>{t('plugins.capability.agents', { items: caps.agents.join(', ') })}</p>
                         )}
                         {caps.hookCommands.length > 0 && (
-                          <p>{t('plugins.capability.hooks', { commands: caps.hookCommands.join(', ') })}</p>
+                          <p>
+                            {t('plugins.capability.hooks', {
+                              commands: caps.hookCommands.join(', '),
+                            })}
+                          </p>
                         )}
                         {caps.mcpServers.length > 0 && (
-                          <p>{t('plugins.capability.mcp', { servers: caps.mcpServers.join(', ') })}</p>
+                          <p>
+                            {t('plugins.capability.mcp', { servers: caps.mcpServers.join(', ') })}
+                          </p>
                         )}
                         {projectId !== undefined && (
                           <label className="flex items-center gap-2 text-ui text-fg2">
                             <Switch
                               checked={plugin.projectEnabled !== false}
-                              onCheckedChange={(checked) => void handleToggleProject(plugin, checked)}
+                              onCheckedChange={(checked) =>
+                                void handleToggleProject(plugin, checked)
+                              }
                               aria-label={t('plugins.installed.projectToggle')}
                             />
                             <span>
@@ -562,7 +628,11 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
             label={t('plugins.market.search')}
             placeholder={t('plugins.market.search')}
           />
-          <div className="flex flex-wrap gap-2" role="group" aria-label={t('plugins.market.filterLabel')}>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={t('plugins.market.filterLabel')}
+          >
             {(['all', 'text_only', 'executable'] as const).map((id) => (
               <button
                 key={id}
@@ -598,17 +668,25 @@ export function PluginsSettings({ api }: PluginsSettingsProps) {
                           {t('plugins.version', { version: entry.version })}
                         </span>
                         {executable && (
-                          <span className="inline-flex items-center gap-1 text-caption text-warn" title={t('plugins.market.executableHint')}>
+                          <span
+                            className="inline-flex items-center gap-1 text-caption text-warn"
+                            title={t('plugins.market.executableHint')}
+                          >
                             <Shield className="size-3" />
                             {t('plugins.market.executable')}
                           </span>
                         )}
                       </div>
-                      {entry.description && <p className="mt-0.5 text-note text-muted">{entry.description}</p>}
+                      {entry.description && (
+                        <p className="mt-0.5 text-note text-muted">{entry.description}</p>
+                      )}
                       {(entry.tags ?? []).length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {(entry.tags ?? []).map((tag) => (
-                            <span key={tag} className="rounded-pill bg-sunk px-2 py-0.5 text-caption text-muted">
+                            <span
+                              key={tag}
+                              className="rounded-pill bg-sunk px-2 py-0.5 text-caption text-muted"
+                            >
                               {tag}
                             </span>
                           ))}

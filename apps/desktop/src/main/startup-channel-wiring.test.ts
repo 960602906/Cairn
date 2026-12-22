@@ -39,9 +39,7 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
         reasonCode: 'ask',
       }),
     ]
-    expect(
-      mapSessionEventToChannelAction(batch[1]!, batch)?.summary,
-    ).toContain('run_command')
+    expect(mapSessionEventToChannelAction(batch[1]!, batch)?.summary).toContain('run_command')
     expect(
       mapSessionEventToChannelAction(
         ev('s1', EventTypes.GOAL_ENDED, {
