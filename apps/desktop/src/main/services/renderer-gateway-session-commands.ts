@@ -4,9 +4,17 @@
  * 只包含类型；由 `SessionManager` 实现，网关负责展开引用后转发。
  */
 import type { z } from 'zod'
-import type { MainForRenderer, ResolvedMention } from '@cairn/protocol'
+import type {
+  MainForRenderer,
+  RendererForMain,
+  ResolvedMention,
+  RpcEndpoint,
+} from '@cairn/protocol'
+import type { PromptSuggestionService } from './prompt-suggestion-service.js'
+import type { SideQuestionService } from './side-question-service.js'
 
 export type Requests = (typeof MainForRenderer)['requests']
+export type GatewayEndpoint = RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>
 export type Handler<M extends keyof Requests> = (
   params: z.output<Requests[M]['params']>,
 ) => z.input<Requests[M]['result']> | Promise<z.input<Requests[M]['result']>>
@@ -64,4 +72,57 @@ export interface SessionCommands {
   readonly resumeGoal: Handler<'goal.resume'>
   readonly clearGoal: Handler<'goal.clear'>
   readonly updateGoalCondition: Handler<'goal.updateCondition'>
+}
+
+export function registerSessionCommandHandlers(
+  endpoint: GatewayEndpoint,
+  commands: SessionCommands,
+  promptSuggestions?: Pick<PromptSuggestionService, 'suggest' | 'cancel'> | undefined,
+  sideQuestions?: Pick<SideQuestionService, 'ask' | 'cancel'> | undefined,
+): void {
+  endpoint.handle('session.regenerate', (params) => commands.regenerate(params))
+  endpoint.handle('session.deleteTurn', (params) => commands.deleteTurn(params))
+  endpoint.handle('plan.approve', (params) => commands.approvePlan(params))
+  endpoint.handle('plan.replan', (params) => commands.replan(params))
+  endpoint.handle('plan.abandon', (params) => commands.abandonPlan(params))
+  endpoint.handle('goal.set', (params) => commands.setGoal(params))
+  endpoint.handle('goal.pause', (params) => commands.pauseGoal(params))
+  endpoint.handle('goal.resume', (params) => commands.resumeGoal(params))
+  endpoint.handle('goal.clear', (params) => commands.clearGoal(params))
+  endpoint.handle('goal.updateCondition', (params) => commands.updateGoalCondition(params))
+  endpoint.handle('session.compact', (params) => commands.compact(params))
+  endpoint.handle('session.brief.update', (params) => commands.updateBrief(params))
+  endpoint.handle('session.abort', (params) => commands.abort(params))
+  endpoint.handle('session.rename', (params) => commands.rename(params))
+  endpoint.handle('session.setPinned', (params) => commands.setPinned(params))
+  endpoint.handle('session.transcript', (params) => commands.transcript(params))
+  endpoint.handle('session.exportTranscript', (params) => commands.exportTranscript(params))
+  endpoint.handle('session.searchText', (params) => commands.searchText(params))
+  endpoint.handle('session.archive', (params) => commands.archive(params))
+  endpoint.handle('session.unarchive', (params) => commands.unarchive(params))
+  endpoint.handle('session.convertScheduled', (params) => commands.convertScheduled(params))
+  endpoint.handle('session.delete', (params) => commands.delete(params))
+  endpoint.handle('session.setModel', (params) => commands.setModel(params))
+  endpoint.handle('session.setThinkingLevel', (params) => commands.setThinkingLevel(params))
+  endpoint.handle('session.setAgent', (params) => commands.setAgent(params))
+  endpoint.handle('session.setTeam', (params) => commands.setTeam(params))
+  endpoint.handle('session.suggestPrompt', (params) =>
+    promptSuggestions === undefined
+      ? Promise.resolve({ suggestion: null })
+      : promptSuggestions.suggest(params),
+  )
+  endpoint.handle('session.suggestPrompt.cancel', (params) => {
+    promptSuggestions?.cancel(params)
+    return {}
+  })
+  endpoint.handle('session.sideQuestion', (params) =>
+    sideQuestions === undefined
+      ? Promise.resolve({ status: 'error' as const, code: 'no_model' as const })
+      : sideQuestions.ask(params),
+  )
+  endpoint.handle('session.sideQuestion.cancel', (params) => {
+    sideQuestions?.cancel(params)
+    return {}
+  })
+  endpoint.handle('agent.delegationTargets', (params) => commands.delegationTargets(params))
 }

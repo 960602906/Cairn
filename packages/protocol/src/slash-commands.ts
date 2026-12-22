@@ -13,6 +13,8 @@ export const BUILTIN_SLASH_COMMAND_NAMES = [
   'help',
   'plan',
   'goal',
+  'btw',
+  'effort',
   'model',
   'agent',
   'permissions',

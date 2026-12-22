@@ -257,10 +257,20 @@ export function FileViewer({
   const scroller = useRef<HTMLDivElement>(null)
 
   // 从消息里的 `path:12` 打开：等内容渲染出来后滚到那一行；切回预览时重新定位。
+  // 只滚预览自身：`scrollIntoView` 会顺带滚动所有可滚动祖先，可能把整页一起带上去。
   useEffect(() => {
     if (!showPreview || line === undefined || state.status !== 'ready') return
-    const target = scroller.current?.querySelector<HTMLElement>(`[data-line="${line}"]`)
-    target?.scrollIntoView({ block: 'center' })
+    const container = scroller.current
+    const target = container?.querySelector<HTMLElement>(`[data-line="${line}"]`)
+    if (!container || !target) return
+    const targetRect = target.getBoundingClientRect()
+    const containerRect = container.getBoundingClientRect()
+    const top =
+      container.scrollTop +
+      targetRect.top -
+      containerRect.top -
+      (container.clientHeight - targetRect.height) / 2
+    container.scrollTo({ top: Math.max(0, top) })
   }, [line, path, showPreview, state.status])
 
   const reveal = () => {

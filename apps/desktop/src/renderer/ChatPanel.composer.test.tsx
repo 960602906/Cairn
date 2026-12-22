@@ -486,6 +486,8 @@ describe('Composer (M2-04)', () => {
         'help',
         'plan',
         'goal',
+        'btw',
+        'effort',
         'model',
         'agent',
         'permissions',

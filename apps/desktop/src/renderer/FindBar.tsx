@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { findTextRanges, matchElement } from './find-text.js'
 import { findHits, type FindHit, type FindTurn } from './message-stream/find-index.js'
 import { findTurnElements } from './message-stream/virtualization.js'
-import { IconButton } from './ui/index.js'
+import { IconButton, scrollIntoViewInContainer } from './ui/index.js'
 
 const ALL_HIGHLIGHT = 'cairn-find'
 const ACTIVE_HIGHLIGHT = 'cairn-find-active'
@@ -151,11 +151,7 @@ export function FindBar({
     const element = matchElement(range)
     if (element === undefined) return
     const expanded = expandCollapsed(element)
-    const scroll = () => {
-      if (typeof element.scrollIntoView === 'function') {
-        element.scrollIntoView({ block: 'center' })
-      }
-    }
+    const scroll = () => scrollIntoViewInContainer(element)
     if (!expanded) {
       scroll()
       return
@@ -199,11 +195,7 @@ export function FindBar({
       const target = matchElement(range)
       if (target === undefined) return
       const expanded = expandCollapsed(target)
-      const scroll = () => {
-        if (typeof target.scrollIntoView === 'function') {
-          target.scrollIntoView({ block: 'center' })
-        }
-      }
+      const scroll = () => scrollIntoViewInContainer(target)
       if (!expanded) {
         scroll()
         return

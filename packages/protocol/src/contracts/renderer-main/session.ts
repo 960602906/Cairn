@@ -190,6 +190,32 @@ export const sessionMiscRequests = {
     params: z.object({ requestId: Id }),
     result: z.object({}),
   },
+  /**
+   * 无污染旁路提问（M15-01 `/btw`）：基于当前会话只读快照用辅助模型回答一次性问题。
+   * 不写入 `message.user` / `message.assistant.*`，只记 `usage.reported`（`auxiliary: true`），
+   * 不改变上下文圆环，也不会中断正在进行的主运行。
+   */
+  'session.sideQuestion': {
+    params: z.object({
+      sessionId: Id,
+      requestId: Id,
+      question: z.string().trim().min(1).max(4_000),
+    }),
+    result: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('ok'), answer: z.string() }),
+      z.object({ status: z.literal('cancelled') }),
+      z.object({
+        status: z.literal('error'),
+        code: z.enum(['no_model', 'failed']),
+        detail: z.string().optional(),
+      }),
+    ]),
+  },
+  /** 取消尚未完成的旁路提问请求（用户关闭弹层、按 Esc、切换会话或发起新提问时调用）。 */
+  'session.sideQuestion.cancel': {
+    params: z.object({ requestId: Id }),
+    result: z.object({}),
+  },
   'session.abort': {
     params: z.object({ sessionId: Id }),
     result: z.object({}),

@@ -10,9 +10,21 @@
 - 修复工作空间列表中置顶项目的图钉被悬停时出现的「新建会话」按钮遮挡的问题：存在「新建会话」按钮时按两个右侧操作按钮预留宽度。
   Fixed the pinned project pin badge in the workspace list being covered by the hover "new conversation" button: reserve room for both right-side action buttons when the new-conversation button is shown.
 
+- 修复改动列表与改动集审阅里「新文件 / 已删除」标记与长文件名重叠的问题：路径与标记放入可裁剪的弹性分组，长文件名在标记前截断。
+  Fixed the new-file/deleted badge overlapping long file names in the change list and change-set review: the path and badge now share a shrinkable, clipped flex group.
+
+- 修复 `read_file` 在显式传入覆盖整个文件的 `offset`/`limit`、或分段读取覆盖整个文件时未被记为完整读取，导致随后的 `edit_file`/`write_file` 被误判为未读取而拒绝、会话改动记录和顶栏改动文件数不显示的问题。
+  Fixed full-file reads via explicit `offset`/`limit` or segmented chunks not being recorded as a full read, which wrongly rejected later `edit_file`/`write_file` calls and left session change records and the header's changed-file count empty.
+
+- 修复从消息里的文件行号链接打开文件时整页布局被向上滚动的问题：文件预览只滚动自身到目标行，不再触发 `scrollIntoView` 带动外层容器；右侧标签条也只横向滚动自身，会话内查找定位与产物面板「定位到消息」同样只滚动对话列。
+  Opening a file at a line reference from a chat message no longer scrolls the whole layout upward: the file preview scrolls only its own container to the target line instead of calling `scrollIntoView`; the side-panel tab strip scrolls only itself horizontally, and in-chat find jumps plus artifact jump-to-message scroll only the chat column.
+
 ## [0.2.8] - 2026-12-21
 
 ### Added
+
+- 无污染旁路提问与思考强度快捷指令（M15-01）：新增 `/btw [问题]` 斜杠指令与 `SideQuestionPopover` 浮层，基于当前会话有界只读快照调用辅助模型执行单轮无工具问答，支持主会话运行中随时提问、取消与一键复制，不写入主对话事件日志也不占用主上下文窗口（仅计入 `auxiliary: true` 辅助用量）；同步新增 `/effort <low|medium|high>` 思考强度快捷指令别名。
+  Ephemeral side questions and effort shortcut (M15-01): added `/btw [question]` and `SideQuestionPopover` above the composer to answer single-shot questions from a bounded read-only session snapshot via the auxiliary model—usable even while a turn is running, with cancel and copy support, zero main conversation event writes, and zero context-ring growth (counted only as `auxiliary: true` usage); also added `/effort <low|medium|high>` as a quick thinking-level command.
 
 - 确定性生命周期 Hooks 增强（M14 H-01～H-06）：新增 `stop`（轮次结束门禁，支持有限次续跑与硬上限 3 次熔断）与 `sessionStart`（首轮环境摘要注入，上限 4 KB）事件，兼容按事件分组配置与结构化 `matcher`；项目级 `.cairn/hooks.json` 升级为逐文件 SHA-256 哈希信任（迁移 `0047`），任意 1 字节改动即失效并在会话顶部弹出只读审查横幅；新增 `hook.started` / `hook.finished` 会话事件、工具时间线紧凑执行徽章与「设置 → 生命周期 Hooks」管理与试运行面板；写后 Hook 修改文件时同步刷新会话文件指纹。
   Deterministic lifecycle hooks enhancements (M14 H-01–H-06): added `stop` (pre-completion gate with bounded continuation and hard cap of 3) and `sessionStart` (first-turn summary injection capped at 4 KB) events, supporting versioned event-map configs and structured matchers; project `.cairn/hooks.json` now requires per-file SHA-256 hash trust (migration `0047`), invalidating on any single-byte edit with a read-only review banner in chat; added `hook.started` / `hook.finished` events, compact tool-timeline badges, a Settings → Lifecycle Hooks management & test-run panel, and `SessionFileState` fingerprint sync after post-tool edits.
