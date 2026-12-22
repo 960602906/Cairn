@@ -38,7 +38,7 @@ describe('0.1.x large database upgrade', () => {
         try {
           expect(storage.migration).toMatchObject({
             from: 35,
-            to: 50,
+            to: 51,
             backupFile: `${file}.v35-${NOW}.bak`,
           })
           expect(storage.migration?.applied).toEqual(
@@ -57,6 +57,7 @@ describe('0.1.x large database upgrade', () => {
               '0048_project-worktree-script-trust',
               '0049_session-fork-lineage',
               '0050_plugin-bundles',
+              '0051_notification-channels',
             ]),
           )
           expect(storage.events.count()).toBe(generated.eventCount)
