@@ -345,8 +345,37 @@ describe('实际接口定义', () => {
       mode: 'interactive',
       limits: { maxStepsPerTurn: 50, maxTurnDurationMs: 1000, maxConsecutiveToolErrors: 5 },
       history: [{ role: 'user', content: [{ type: 'text', text: 'hi' }], ts: 1 }],
+      sandbox: {
+        policy: { profile: 'workspace-write', network: 'allowlist', proxyPort: 18_001 },
+        capability: {
+          available: true,
+          supported: true,
+          mechanism: 'restricted-token',
+          networkIsolated: false,
+          checks: {
+            restrictedToken: true,
+            lowIntegrity: true,
+            jobObject: true,
+            appContainer: false,
+          },
+        },
+        unavailable: 'ask',
+        proxyEnv: {
+          HTTP_PROXY: 'http://127.0.0.1:18001',
+          HTTPS_PROXY: 'http://127.0.0.1:18001',
+          NO_PROXY: 'localhost,127.0.0.1',
+        },
+      },
     })
     expect(init).toHaveBeenCalledOnce()
+    expect(init.mock.calls[0]?.[0]).toMatchObject({
+      sandbox: {
+        proxyEnv: {
+          HTTP_PROXY: 'http://127.0.0.1:18001',
+          NO_PROXY: 'localhost,127.0.0.1',
+        },
+      },
+    })
 
     const received = vi.fn()
     main.on('host.event', received)

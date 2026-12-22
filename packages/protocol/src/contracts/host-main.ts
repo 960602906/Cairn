@@ -229,6 +229,11 @@ export const HostForMain = defineSide({
             unavailable: SandboxUnavailableBehavior,
             /** 实验性 AppContainer 配置名（稳定哈希，不含项目路径与用户名）；默认档位不使用。 */
             appContainerName: z.string().min(1).optional(),
+            /**
+             * 域名白名单本地代理环境变量（M15-07）；含随机 `Proxy-Authorization`，勿写入日志。
+             * 注入宿主 `run_command` / `start_command` 子进程，Linux 上为 proxy-env-only 强化。
+             */
+            proxyEnv: z.record(z.string(), z.string()).optional(),
           })
           .optional(),
         /** MCP 工具（M3-09）：定义下发宿主，调用经 `host.mcp.call` 回主进程。 */

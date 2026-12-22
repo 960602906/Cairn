@@ -161,6 +161,27 @@ describe('createSandboxService', () => {
     await service.shutdown()
   })
 
+  it('omits allowedDomains on policy when the allowlist is empty', async () => {
+    const fakeProxy = {
+      port: 18_006,
+      token: 't',
+      env: () => ({}),
+      close: async () => undefined,
+    }
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: [],
+      },
+      startProxy: vi.fn(async () => fakeProxy),
+    })
+    const ctx = await service.forCommands({ sessionId: 's1', runId: 'r1' })
+    expect(ctx?.policy.allowedDomains).toBeUndefined()
+    expect(ctx?.policy.network).toBe('allowlist')
+    await service.shutdown()
+  })
+
   it('keeps running when the allowlist proxy fails to start', async () => {
     const onError = vi.fn()
     const startProxy = vi.fn(async () => {

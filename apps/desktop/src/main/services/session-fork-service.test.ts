@@ -190,6 +190,77 @@ describe('session-fork-service (M15-05)', () => {
     }
   })
 
+  it('uses turn_end base commit when forking at turn.completed before turn_end seq', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-fork-turn-end-'))
+    const storage = openSqliteStorage({ file: join(dir, 'cairn.db'), now: () => 10_000 })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+      storage.sessions.create({
+        sessionId: 's-parent',
+        projectId: 'p1',
+        workspacePath: '/repo',
+        title: 'Track',
+      })
+      const turnStart = '0'.repeat(40)
+      const turnEnd = '1'.repeat(40)
+      storage.events.append([
+        ev('s-parent', 1, 500, EventTypes.SESSION_CREATED, {
+          projectId: 'p1',
+          projectPath: '/repo',
+          workspacePath: '/repo',
+          title: 'Track',
+        }),
+        ev(
+          's-parent',
+          6,
+          1000,
+          EventTypes.CHECKPOINT_CREATED,
+          { checkpointId: turnStart, reason: 'turn_start' },
+          't1',
+        ),
+        ev('s-parent', 43, 4300, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
+        ev(
+          's-parent',
+          44,
+          4400,
+          EventTypes.CHECKPOINT_CREATED,
+          { checkpointId: turnEnd, reason: 'turn_end' },
+          't1',
+        ),
+        ev('s-parent', 48, 4800, EventTypes.TURN_STARTED, {}, 't2'),
+        ev(
+          's-parent',
+          50,
+          5000,
+          EventTypes.CHECKPOINT_CREATED,
+          { checkpointId: '2'.repeat(40), reason: 'turn_start' },
+          't2',
+        ),
+      ])
+
+      const createIsolatedWorkspace = vi.fn(async () => ({ workspacePath: '/worktrees/fork-1' }))
+      const service = createSessionForkService({
+        storage,
+        createIsolatedWorkspace,
+        newId: () => 'child-1',
+      })
+      await service.fork({
+        sessionId: 's-parent',
+        upToSeq: 43,
+        createWorktree: true,
+      })
+      expect(createIsolatedWorkspace).toHaveBeenCalledWith({
+        sessionId: 'child-1',
+        projectId: 'p1',
+        projectPath: '/repo',
+        baseCommit: turnEnd,
+      })
+    } finally {
+      storage.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('copies eligible session memories, handles conversation-only fork, and validates error cases', async () => {
     let tick = 100
     const storage = createMemoryStorage({ now: () => ++tick })

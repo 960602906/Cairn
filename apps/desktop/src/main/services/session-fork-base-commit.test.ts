@@ -135,7 +135,7 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
     expect(resolveForkWorktreeBaseCommit(prefix, events, 42)).toBe('a'.repeat(40))
   })
 
-  it('stops at turn_started before a later turn_start checkpoint', () => {
+  it('uses the next turn_start checkpoint even when turn.started precedes it', () => {
     const events = [
       ev(
         6,
@@ -146,13 +146,32 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
       ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
       ev(45, EventTypes.TURN_STARTED, {}, 't2'),
       ev(
-        47,
+        50,
         EventTypes.CHECKPOINT_CREATED,
         { checkpointId: 'c'.repeat(40), reason: 'turn_start' },
         't2',
       ),
     ]
     const prefix = events.filter((e) => e.seq <= 43)
-    expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe('a'.repeat(40))
+    expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe('c'.repeat(40))
+  })
+
+  it('M15-05 regression: fork at turn.completed uses turn_end written after completed', () => {
+    const init = 'a'.repeat(40)
+    const afterTurn1 = 'b'.repeat(40)
+    const events = [
+      ev(6, EventTypes.CHECKPOINT_CREATED, { checkpointId: init, reason: 'turn_start' }, 't1'),
+      ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
+      ev(44, EventTypes.CHECKPOINT_CREATED, { checkpointId: afterTurn1, reason: 'turn_end' }, 't1'),
+      ev(48, EventTypes.TURN_STARTED, {}, 't2'),
+      ev(
+        50,
+        EventTypes.CHECKPOINT_CREATED,
+        { checkpointId: 'c'.repeat(40), reason: 'turn_start' },
+        't2',
+      ),
+    ]
+    const prefix = events.filter((e) => e.seq <= 43)
+    expect(resolveForkWorktreeBaseCommit(prefix, events, 43)).toBe(afterTurn1)
   })
 })

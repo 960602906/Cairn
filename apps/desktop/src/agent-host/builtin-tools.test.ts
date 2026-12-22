@@ -1,5 +1,6 @@
 import { createToolRegistry } from '@cairn/core'
 import { sandboxExecution } from '@cairn/protocol'
+import * as tools from '@cairn/tools'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBuiltinTools } from './builtin-tools.js'
 import type { SandboxCapability, SandboxPolicy, SandboxRunner } from '@cairn/shell'
@@ -71,6 +72,25 @@ describe('createBuiltinTools', () => {
       shell: 'cmd.exe',
     })
     expect(selectShell).toHaveBeenCalledWith('cmd')
+  })
+
+  it('injects sandbox allowlist proxy env into run_command (M15-07)', async () => {
+    const proxyEnv = {
+      HTTP_PROXY: 'http://cairn:secret@127.0.0.1:18001',
+      HTTPS_PROXY: 'http://cairn:secret@127.0.0.1:18001',
+      NO_PROXY: 'localhost,127.0.0.1',
+    }
+    const spy = vi.spyOn(tools, 'registerExecuteTools')
+    const register = createBuiltinTools({ binDir: '/bin', selectShell: async () => shell })
+    const registry = createToolRegistry()
+    await register(registry, '/w', 'auto', {
+      policy: { profile: 'workspace-write', network: 'allowlist', proxyPort: 18_001 },
+      capability,
+      unavailable: 'deny',
+      proxyEnv,
+    })
+    expect(spy).toHaveBeenCalledWith(registry, expect.objectContaining({ extraEnv: proxyEnv }))
+    spy.mockRestore()
   })
 
   it('hands the artifacts directory to run_command when provided (ADR-0059)', async () => {

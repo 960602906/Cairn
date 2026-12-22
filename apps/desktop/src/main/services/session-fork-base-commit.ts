@@ -15,6 +15,18 @@ export function checkpointCommitFromEvent(event: PersistedEvent): string | undef
   return undefined
 }
 
+function findTurnEndCommit(events: readonly PersistedEvent[], turnId: string): string | undefined {
+  let turnEndCommit: string | undefined
+  for (const event of events) {
+    if (event.type !== EventTypes.CHECKPOINT_CREATED || event.turnId !== turnId) continue
+    const payload = event.payload as { reason?: unknown }
+    if (payload.reason !== 'turn_end') continue
+    const commit = checkpointCommitFromEvent(event)
+    if (commit !== undefined) turnEndCommit = commit
+  }
+  return turnEndCommit
+}
+
 /**
  * 为 Worktree 检出解析基线提交。
  *
@@ -42,27 +54,19 @@ export function resolveForkWorktreeBaseCommit(
   }
 
   if (completedTurnId !== undefined && completedSeq >= 0 && upToSeq >= completedSeq) {
-    let turnEndCommit: string | undefined
-    for (const event of prefixEvents) {
-      if (event.type !== EventTypes.CHECKPOINT_CREATED || event.turnId !== completedTurnId) continue
-      const payload = event.payload as { reason?: unknown }
-      if (payload.reason === 'turn_end') {
-        const commit = checkpointCommitFromEvent(event)
-        if (commit !== undefined) turnEndCommit = commit
-      }
-    }
+    const turnEndCommit = findTurnEndCommit(
+      [...prefixEvents, ...allEvents.filter((event) => event.seq > upToSeq)],
+      completedTurnId,
+    )
     if (turnEndCommit !== undefined) return turnEndCommit
 
     for (const event of allEvents) {
       if (event.seq <= upToSeq) continue
-      if (event.type === EventTypes.CHECKPOINT_CREATED) {
-        const payload = event.payload as { reason?: unknown }
-        if (payload.reason === 'turn_start') {
-          const commit = checkpointCommitFromEvent(event)
-          if (commit !== undefined) return commit
-        }
-      }
-      if (event.type === EventTypes.TURN_STARTED) break
+      if (event.type !== EventTypes.CHECKPOINT_CREATED) continue
+      const payload = event.payload as { reason?: unknown }
+      if (payload.reason !== 'turn_start') continue
+      const commit = checkpointCommitFromEvent(event)
+      if (commit !== undefined) return commit
     }
   }
 
