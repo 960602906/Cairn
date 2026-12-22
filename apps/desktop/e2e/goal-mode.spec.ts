@@ -227,8 +227,9 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await dialog.getByRole('button', { name: '回退并重新开始' }).click()
 
     await expect(resumeButton(window)).toBeVisible({ timeout: 30_000 })
-    // 细条上只显示「已暂停」，回退原因在状态文字的提示里。
-    await expect(window.getByTitle('对话已回退')).toBeVisible({ timeout: 30_000 })
+    // 细条上只显示「已暂停」，回退原因在状态文字的 title 里（Windows 上可能仍在布局中，用 count 避免 visibility 误判）。
+    await expect(window.getByText('已暂停')).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByTitle('对话已回退')).toHaveCount(1, { timeout: 30_000 })
   } finally {
     await mock.close()
   }
