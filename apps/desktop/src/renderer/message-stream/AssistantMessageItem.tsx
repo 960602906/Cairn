@@ -498,7 +498,9 @@ export function CompactionMark({ summary }: { readonly summary: string }) {
         </span>
       </Divider>
       {open && (
-        <p className={`${preWrapBreakClass} rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted`}>
+        <p
+          className={`${preWrapBreakClass} rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted`}
+        >
           {summary}
         </p>
       )}

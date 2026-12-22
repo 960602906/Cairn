@@ -43,8 +43,7 @@ import { textOf } from './model.js'
 const COMMAND_NAMES = COMPOSER_COMMANDS.map((command) => command.name)
 
 /** 用户消息里的 `@` 引用 chip：文件与 Agent 共用一套外观（规范 §6）。 */
-const mentionChipClass =
-  `inline-flex max-w-full min-w-0 items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline ${breakLongUnbrokenClass}`
+const mentionChipClass = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-xs bg-accent-soft px-1 text-accent align-baseline ${breakLongUnbrokenClass}`
 
 /** 用户区卡片面：气泡、编辑框与删除确认同一档圆角/内距/阴影。 */
 const userCardClass = 'rounded-card bg-sunk2 px-3.5 py-2.5 shadow-1'

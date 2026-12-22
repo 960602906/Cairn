@@ -565,7 +565,10 @@ export function ToolStep({
           />
         </div>
         {tool?.error && (
-          <div role="note" className={`ml-step-indent text-note text-danger ${breakLongUnbrokenClass}`}>
+          <div
+            role="note"
+            className={`ml-step-indent text-note text-danger ${breakLongUnbrokenClass}`}
+          >
             {translateError(i18n, tool.error)}
           </div>
         )}
