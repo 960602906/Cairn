@@ -334,7 +334,7 @@ describe('实际接口定义', () => {
     const [a, b] = channelPair()
     const main = createEndpoint(a, { local: MainForHost, remote: HostForMain })
     const host = createEndpoint(b, { local: HostForMain, remote: MainForHost })
-    const init = vi.fn(() => ({}))
+    const init = vi.fn((_params: Record<string, unknown>) => ({}))
     host.handle('host.init', init)
     await main.request('host.init', {
       sessionId: 's1',
