@@ -57,10 +57,12 @@ import { registerHookSettingsHandlers } from './renderer-gateway-hook-settings.j
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 import {
   registerAgentTeamHandlers,
+  registerChannelHandlers,
   registerGithubHandlers,
   registerMcpHandlers,
   registerPluginHandlers,
   registerWorktreeHandlers,
+  type ChannelCommands,
   type PluginBundleCommands,
   type WorktreeLifecycleCommands,
 } from './renderer-gateway-commands.js'
@@ -200,6 +202,8 @@ export interface RendererGatewayOptions {
   readonly worktreeLifecycle?: WorktreeLifecycleCommands | undefined
   /** 统一声明式插件包（ADR-0072，M16-01）。 */
   readonly pluginBundles?: PluginBundleCommands | undefined
+  /** 本地优先消息通道（ADR-0073，M16-02）。 */
+  readonly channels?: ChannelCommands | undefined
   /** 定时任务（ADR-0053）：任务管理、计划预览与状态推送。 */
   readonly schedule: Pick<
     ScheduleService,
@@ -591,6 +595,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       registerMcpHandlers(endpoint, mcp)
       registerWorktreeHandlers(endpoint, options.worktreeLifecycle)
       registerPluginHandlers(endpoint, options.pluginBundles)
+      registerChannelHandlers(endpoint, options.channels)
       registerAgentTeamHandlers(endpoint, agents, teams)
       endpoint.handle('sandbox.status', (params) => sandbox.status(params))
       endpoint.handle('update.status', (params) => update.status(params))

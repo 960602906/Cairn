@@ -24,6 +24,7 @@ import { slashCommandRequests } from './slash-commands.js'
 import { teamRequests } from './team.js'
 import { worktreeEvents, worktreeRequests } from './worktree.js'
 import { pluginsRequests } from './plugins.js'
+import { channelsRequests } from './channels.js'
 import { runtimeEvents, runtimeRequests } from './runtime.js'
 
 export const MainForRenderer = defineSide({
@@ -52,6 +53,7 @@ export const MainForRenderer = defineSide({
     ...hooksRequests,
     ...worktreeRequests,
     ...pluginsRequests,
+    ...channelsRequests,
   },
   events: {
     ...sessionEvents,
@@ -97,6 +99,7 @@ export * from './slash-commands.js'
 export * from './team.js'
 export * from './worktree.js'
 export * from './plugins.js'
+export * from './channels.js'
 
 export {
   DEFAULT_PROJECT_ID,

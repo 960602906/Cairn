@@ -49,6 +49,7 @@ import { projectHookTrust } from './0047-project-hook-trust.js'
 import { projectWorktreeScriptTrust } from './0048-project-worktree-script-trust.js'
 import { sessionForkLineage } from './0049-session-fork-lineage.js'
 import { pluginBundles } from './0050-plugin-bundles.js'
+import { notificationChannels } from './0051-notification-channels.js'
 
 /** 应用的全部迁移，按编号排列。新增迁移时追加到末尾。 */
 export const MIGRATIONS: readonly Migration[] = [
@@ -102,4 +103,5 @@ export const MIGRATIONS: readonly Migration[] = [
   projectWorktreeScriptTrust,
   sessionForkLineage,
   pluginBundles,
+  notificationChannels,
 ]

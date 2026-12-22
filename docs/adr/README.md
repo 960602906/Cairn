@@ -80,3 +80,4 @@
 | [0070](0070-smart-auto-classifier-approval.md) | AI 分类器驱动的智能守护审批模式（Smart Auto） | 已接受（实施） |
 | [0071](0071-sandbox-network-domain-allowlist.md) | 沙箱网络域名白名单（Local Proxy Allowlist） | 已接受（实施） |
 | [0072](0072-unified-plugin-bundles.md) | 统一声明式插件包体系（Plugin Bundle） | 已接受（实施） |
+| [0073](0073-local-first-channels-and-remote-approval.md) | 本地优先消息通道与远程审批（Channels & Remote Approval） | 已接受（实施） |

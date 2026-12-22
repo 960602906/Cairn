@@ -85,6 +85,7 @@ describe('openSqliteStorage', () => {
         '0048_project-worktree-script-trust',
         '0049_session-fork-lineage',
         '0050_plugin-bundles',
+        '0051_notification-channels',
       ],
     })
     storage.close()
@@ -117,6 +118,7 @@ describe('openSqliteStorage', () => {
       'memory_search_fts_docsize',
       'memory_search_fts_idx',
       'memory_vectors',
+      'notification_channels',
       'permission_rules',
       'plugin_bundles',
       'project_folders',
@@ -407,6 +409,7 @@ describe('openSqliteStorage', () => {
       '0048_project-worktree-script-trust',
       '0049_session-fork-lineage',
       '0050_plugin-bundles',
+      '0051_notification-channels',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     expect(storage.projects.get('p1')?.trustState).toBe('unknown')
