@@ -116,6 +116,73 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     }
   })
 
+  it('supports object-form hooks, servers fallback manifests, and trust edge cases', () => {
+    const pluginDir = makeDir('cairn-plugin-alt-')
+    mkdirSync(join(pluginDir, 'nested'), { recursive: true })
+    writeFileSync(
+      join(pluginDir, 'hooks.json'),
+      JSON.stringify({
+        hooks: {
+          postToolUse: [{ command: 'pnpm test' }, { command: 123 }, { command: 'echo ok' }],
+          ignored: 'not-an-array',
+        },
+      }),
+    )
+    writeFileSync(
+      join(pluginDir, 'mcp.json'),
+      JSON.stringify({
+        servers: { zeta: {}, alpha: {} },
+        broken: true,
+      }),
+    )
+    writeFileSync(
+      join(pluginDir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.alt',
+        version: '1.0.0',
+        name: 'Alt',
+        contributes: {
+          hooks: './hooks.json',
+          mcp: './mcp.json',
+        },
+      }),
+    )
+    const scanned = scanPluginDirectory(pluginDir)
+    expect(scanned.capabilities.hookCommands).toEqual(['pnpm test', 'echo ok'])
+    expect(scanned.capabilities.mcpServers).toEqual(['alpha', 'zeta'])
+    expect(scanned.capabilities.hasExecutable).toBe(true)
+
+    const storage = createMemoryStorage()
+    const service = createPluginBundleService({ storage })
+    const { plugin } = service.install({ sourceType: 'local', sourceRef: pluginDir })
+    expect(plugin.trustState).toBe('untrusted')
+    service.trust({ pluginId: plugin.id, contentSha256: plugin.contentSha256 })
+    service.trust({ pluginId: plugin.id, contentSha256: plugin.contentSha256 })
+    expect(service.list().plugins[0]?.trustState).toBe('trusted')
+    expect(service.activeBundles()[0]?.executableAllowed).toBe(true)
+    expect(service.revokeTrust({ pluginId: plugin.id })).toEqual({
+      ok: true,
+      trustState: 'untrusted',
+    })
+
+    const textDir = makeDir('cairn-plugin-text-alt-')
+    writeFileSync(
+      join(textDir, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.text-alt', version: '1.0.0', name: 'Text' }),
+    )
+    const textService = createPluginBundleService({ storage })
+    const { plugin: text } = textService.install({ sourceType: 'local', sourceRef: textDir })
+    expect(textService.trust({ pluginId: text.id, contentSha256: text.contentSha256 })).toEqual({
+      ok: true,
+      trustState: 'text_only',
+    })
+    expect(textService.revokeTrust({ pluginId: text.id })).toEqual({
+      ok: true,
+      trustState: 'text_only',
+    })
+  })
+
   it('rejects symlinks, invalid manifests, unsupported sources, and handles text-only plugins', () => {
     const dir = makeDir('cairn-plugin-sym-')
     const outside = makeDir('cairn-plugin-out-')

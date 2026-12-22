@@ -121,6 +121,94 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
     }
   })
 
+  it('covers optional payload fields, credential failures, custom adapters, and delivery bounds', async () => {
+    const dbDir = mkdtempSync(join(tmpdir(), 'cairn-channels-branches-'))
+    dirs.push(dbDir)
+    const storage = openSqliteStorage({ file: join(dbDir, 'cairn.db') })
+    try {
+      const svc = createChannelService({
+        storage,
+        credentials: { resolve: vi.fn(async () => undefined) },
+        knownSecrets: () => ['top-secret'],
+        fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response('ok', { status: 200 })),
+        now: () => 1_700_000_000_000,
+      })
+      const sanitized = sanitizeChannelPayload(
+        {
+          eventType: 'approval.requested',
+          projectName: '/Users/qinyang/top-secret',
+          sessionTitle: 'top-secret',
+          targetSummary: 'top-secret',
+          summary: 'top-secret',
+          ts: 1,
+        },
+        ['top-secret'],
+      )
+      expect(sanitized.projectName).not.toContain('top-secret')
+      expect(sanitized.sessionTitle).not.toContain('top-secret')
+      expect(sanitized.targetSummary).not.toContain('top-secret')
+
+      const { channel } = svc.upsert({
+        type: 'telegram',
+        name: 'Custom',
+        enabled: true,
+        events: ['approval.requested'],
+        secretRef: 'missing',
+        allowedSenderIds: ['123'],
+      })
+      expect(channel.allowedSenderIds).toEqual(['123'])
+      const customAdapter = vi.fn(async () => ({ ok: true as const, statusCode: 202 }))
+      svc.registerAdapter('telegram', customAdapter)
+      const [log] = await svc.notify({
+        eventType: 'approval.requested',
+        projectId: 'p1',
+        summary: 'hello',
+        ts: 1,
+      })
+      expect(log).toMatchObject({ ok: true, statusCode: 202 })
+      expect(customAdapter).toHaveBeenCalledTimes(1)
+      expect(svc.list().recentDeliveries[0]).toMatchObject({ statusCode: 202 })
+
+      const throwing = vi.fn(async () => {
+        throw new Error('plain failure')
+      })
+      svc.registerAdapter('slack', throwing)
+      const { channel: slack } = svc.upsert({
+        type: 'slack',
+        name: 'Throwing',
+        enabled: true,
+        events: ['goal.failed'],
+      })
+      const { delivery: failed } = await svc.test(slack.channelId)
+      expect(failed).toMatchObject({ ok: false, error: 'plain failure' })
+      expect(failed.statusCode).toBeUndefined()
+
+      const { channel: noAdapter } = svc.upsert({
+        type: 'feishu',
+        name: 'No Adapter',
+        enabled: true,
+        events: ['goal.failed'],
+      })
+      const { delivery: missingAdapter } = await svc.test(noAdapter.channelId)
+      expect(missingAdapter.error ?? '').toContain('No adapter registered')
+
+      const throwingString = vi.fn(async () => {
+        throw 'plain string failure'
+      })
+      svc.registerAdapter('feishu', throwingString)
+      const { channel: stringFailure } = svc.upsert({
+        type: 'feishu',
+        name: 'String Failure',
+        enabled: true,
+        events: ['goal.failed'],
+      })
+      const { delivery: stringLog } = await svc.test(stringFailure.channelId)
+      expect(stringLog).toMatchObject({ ok: false, error: 'plain string failure' })
+    } finally {
+      storage.close()
+    }
+  })
+
   it('retries 5xx responses with backoff, stops immediately on 4xx, and truncates long summaries', async () => {
     const fetch500 = vi
       .fn<typeof fetch>()
@@ -164,6 +252,25 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
     })
     expect(failNet.ok).toBe(false)
     expect(failNet.error).toContain('ECONNREFUSED')
+
+    const fetchString = vi.fn<typeof fetch>().mockRejectedValue('offline')
+    const failString = await deliverWebhook({
+      url: 'https://hooks.example.com/test',
+      payload: { eventType: 'goal.failed', summary: 'net', ts: 1 },
+      fetchImpl: fetchString,
+      maxAttempts: 1,
+    })
+    expect(failString).toEqual({ ok: false, error: 'offline' })
+
+    const fetchStatus = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 429 }))
+    const failStatus = await deliverWebhook({
+      url: 'https://hooks.example.com/test',
+      payload: { eventType: 'goal.failed', summary: 'net', ts: 1 },
+      fetchImpl: fetchStatus,
+      maxAttempts: 1,
+      retryBaseDelayMs: 0,
+    })
+    expect(failStatus).toMatchObject({ ok: false, statusCode: 429, error: 'HTTP 429' })
 
     // ChannelService edge cases: missing channel on test(), disabled channel, non-matching event, desktop channel
     const dbDir2 = mkdtempSync(join(tmpdir(), 'cairn-channels-edge-'))
