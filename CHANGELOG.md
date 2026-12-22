@@ -23,6 +23,9 @@
 
 ### Added
 
+- 统一声明式插件包体系（Plugin Bundle，ADR-0072，M16-01）：新增 `cairn-plugin.json` 清单协议、迁移 `0050`（`plugin_bundles` / `project_plugin_overrides`）、只读原位挂载引擎 `plugin-bundle-service.ts`（拒绝符号链接逃逸、限制文件数/体积、按 `contentSha256` 门控可执行 Hooks/MCP 并在 1 字节改动后 fail-closed 暂停、安全模式全局暂停、卸载零残留），以及 `plugins.*` IPC 与 `PluginsSettings` 设置面板。
+  Unified declarative Plugin Bundles (ADR-0072, M16-01): added `cairn-plugin.json` manifest schema, migration `0050` (`plugin_bundles` / `project_plugin_overrides`), read-only in-place mounting in `plugin-bundle-service.ts` (symlink/limit guards, `contentSha256` executable trust gating with fail-closed `hash_changed`, Safe Mode suspension, zero-residue uninstall), `plugins.*` RPCs, and `PluginsSettings` UI.
+
 - 沙箱网络域名白名单（ADR-0071，M15-07）：扩展 `SandboxNetwork` 支持 `allowlist`、新增 `SandboxExecution.networkEnforcement` 与 `sandbox.network.blocked` 审计事件；在 `@cairn/core` 提供精确域名与前缀通配匹配器（拒绝 `*`、IP 字面量与后缀欺骗）及 `npm` / `pypi` / `github` / `crates` / `golang` 预设组；在主进程实现按需 `127.0.0.1:0` 本地 HTTP/CONNECT 代理（随机认证令牌、仅放行 80/443 端口与 DNS 私网/元数据 SSRF 拦截），并在 macOS Seatbelt 联动回环端口强约束、在 Linux/Windows 上如实上报 `proxy-env-only`，设置页支持预设组与自定义域名配置。
   Sandbox network domain allowlist (ADR-0071, M15-07): extended `SandboxNetwork` with `allowlist`, added `SandboxExecution.networkEnforcement` and `sandbox.network.blocked`; added strict domain matcher and preset groups (`npm`, `pypi`, `github`, `crates`, `golang`) in `@cairn/core` rejecting `*`, IP literals, and suffix spoofing; built an on-demand `127.0.0.1:0` local HTTP/CONNECT proxy with random auth token, port 80/443 restriction, and DNS SSRF guard; enforced loopback-only proxy outbound in macOS Seatbelt while honestly reporting `proxy-env-only` on Linux/Windows; added preset toggles and custom domain configuration in Settings → Sandbox.
 

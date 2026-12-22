@@ -13,6 +13,8 @@ import {
   type UpdateStatus,
 } from '@cairn/protocol'
 import type { McpCommands } from './mcp-service.js'
+import type { AgentCommands } from './agent-service.js'
+import type { TeamCommands } from './team-service.js'
 import type { SessionMessageService } from './session-message-service.js'
 import type { Handler, Requests, SessionCommands } from './renderer-gateway-session-commands.js'
 
@@ -306,6 +308,71 @@ export function registerWorktreeHandlers(
   endpoint.handle('worktree.script.trust', (params) => requireService().trust(params))
   endpoint.handle('worktree.script.revoke', (params) => requireService().revoke(params))
   endpoint.handle('worktree.script.retry', (params) => requireService().retry(params.sessionId))
+}
+
+export interface PluginBundleCommands {
+  readonly list: (
+    params: z.output<Requests['plugins.list']['params']>,
+  ) => z.input<Requests['plugins.list']['result']>
+  readonly install: (
+    params: z.output<Requests['plugins.install']['params']>,
+  ) => z.input<Requests['plugins.install']['result']>
+  readonly setEnabled: (
+    params: z.output<Requests['plugins.setEnabled']['params']>,
+  ) => z.input<Requests['plugins.setEnabled']['result']>
+  readonly trust: (
+    params: z.output<Requests['plugins.trust']['params']>,
+  ) => z.input<Requests['plugins.trust']['result']>
+  readonly revokeTrust: (
+    params: z.output<Requests['plugins.revokeTrust']['params']>,
+  ) => z.input<Requests['plugins.revokeTrust']['result']>
+  readonly remove: (
+    params: z.output<Requests['plugins.remove']['params']>,
+  ) => z.input<Requests['plugins.remove']['result']>
+}
+
+export function registerPluginHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  pluginBundles?: PluginBundleCommands,
+): void {
+  const requireService = () => {
+    if (!pluginBundles) throw new RpcError('plugins.unavailable')
+    return pluginBundles
+  }
+  endpoint.handle('plugins.list', (params) => requireService().list(params))
+  endpoint.handle('plugins.install', (params) => requireService().install(params))
+  endpoint.handle('plugins.setEnabled', (params) => requireService().setEnabled(params))
+  endpoint.handle('plugins.trust', (params) => requireService().trust(params))
+  endpoint.handle('plugins.revokeTrust', (params) => requireService().revokeTrust(params))
+  endpoint.handle('plugins.remove', (params) => requireService().remove(params))
+}
+
+export function registerAgentTeamHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  agents: AgentCommands,
+  teams: TeamCommands,
+): void {
+  endpoint.handle('agent.list', (params) => agents.list(params))
+  endpoint.handle('agent.get', (params) => agents.get(params))
+  endpoint.handle('agent.saveDraft', (params) => agents.saveDraft(params))
+  endpoint.handle('agent.publish', (params) => agents.publish(params))
+  endpoint.handle('agent.duplicate', (params) => agents.duplicate(params))
+  endpoint.handle('agent.archive', (params) => agents.archive(params))
+  endpoint.handle('agent.unarchive', (params) => agents.unarchive(params))
+  endpoint.handle('agent.delete', (params) => agents.delete(params))
+  endpoint.handle('agent.versions', (params) => agents.versions(params))
+  endpoint.handle('agent.diff', (params) => agents.diff(params))
+  endpoint.handle('agent.export', (params) => agents.export(params))
+  endpoint.handle('agent.import', (params) => agents.import(params))
+  endpoint.handle('agent.effectiveConfig', (params) => agents.effectiveConfig(params))
+  endpoint.handle('team.list', (params) => teams.list(params))
+  endpoint.handle('team.get', (params) => teams.get(params))
+  endpoint.handle('team.versions', (params) => teams.versions(params))
+  endpoint.handle('team.saveDraft', (params) => teams.saveDraft(params))
+  endpoint.handle('team.publish', (params) => teams.publish(params))
+  endpoint.handle('team.archive', (params) => teams.archive(params))
+  endpoint.handle('team.unarchive', (params) => teams.unarchive(params))
+  endpoint.handle('team.export', (params) => teams.export(params))
 }
 
 export type Timer = ReturnType<typeof setTimeout>

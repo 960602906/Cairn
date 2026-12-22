@@ -1,0 +1,267 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
+import { createPluginBundleService, scanPluginDirectory } from './plugin-bundle-service.js'
+
+describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
+  const dirs: string[] = []
+  const makeDir = (prefix: string) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix))
+    dirs.push(dir)
+    return dir
+  }
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('installs, reviews executable capabilities, detects 1-byte tampering, enforces safe mode, and uninstalls cleanly', () => {
+    const pluginDir = makeDir('cairn-plugin-')
+    const dbDir = makeDir('cairn-plugin-db-')
+    mkdirSync(join(pluginDir, 'skills'), { recursive: true })
+    mkdirSync(join(pluginDir, 'rules'), { recursive: true })
+    mkdirSync(join(pluginDir, 'commands'), { recursive: true })
+    mkdirSync(join(pluginDir, 'agents'), { recursive: true })
+    writeFileSync(join(pluginDir, 'skills', 'lint.md'), '# Lint skill')
+    writeFileSync(join(pluginDir, 'rules', 'ts.md'), '# TS rule')
+    writeFileSync(join(pluginDir, 'commands', 'review.md'), '# Review cmd')
+    writeFileSync(join(pluginDir, 'agents', 'reviewer.md'), '# Reviewer')
+    writeFileSync(
+      join(pluginDir, 'hooks.json'),
+      JSON.stringify({ hooks: [{ event: 'postToolUse', command: 'pnpm lint' }] }),
+    )
+    writeFileSync(
+      join(pluginDir, 'mcp.json'),
+      JSON.stringify({ mcpServers: { docs: { command: 'node' } } }),
+    )
+    writeFileSync(
+      join(pluginDir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.dev-kit',
+        version: '1.0.0',
+        name: 'Acme Dev Kit',
+        description: 'All-in-one kit',
+        license: 'MIT',
+        contributes: {
+          skills: './skills',
+          rules: './rules',
+          commands: './commands',
+          agents: './agents',
+          hooks: './hooks.json',
+          mcp: './mcp.json',
+        },
+      }),
+    )
+
+    const storage = openSqliteStorage({ file: join(dbDir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+      let safeMode = false
+      const service = createPluginBundleService({ storage, isSafeMode: () => safeMode })
+
+      // 1. Install executable plugin -> starts untrusted (fail-closed)
+      const { plugin } = service.install({ sourceType: 'local', sourceRef: pluginDir })
+      expect(plugin.id).toBe('acme.dev-kit')
+      expect(plugin.trustState).toBe('untrusted')
+      expect(plugin.capabilities.hasExecutable).toBe(true)
+      expect(plugin.capabilities.hookCommands).toEqual(['pnpm lint'])
+      expect(plugin.capabilities.mcpServers).toEqual(['docs'])
+      expect(plugin.capabilities.skills).toEqual(['plugin:acme.dev-kit:lint'])
+
+      expect(service.activeBundles('p1')[0]?.executableAllowed).toBe(false)
+
+      // 2. Trust with wrong hash throws hash_mismatch
+      expect(() =>
+        service.trust({ pluginId: 'acme.dev-kit', contentSha256: '0'.repeat(64) }),
+      ).toThrow(/plugins\.hash_mismatch/)
+
+      // 3. Trust with current hash activates executable capabilities
+      expect(
+        service.trust({ pluginId: 'acme.dev-kit', contentSha256: plugin.contentSha256 }),
+      ).toEqual({ ok: true, trustState: 'trusted' })
+      expect(service.activeBundles('p1')[0]?.executableAllowed).toBe(true)
+
+      // 4. Project override disables plugin for p1 while keeping it globally enabled
+      service.setEnabled({ pluginId: 'acme.dev-kit', enabled: false, projectId: 'p1' })
+      expect(service.activeBundles('p1')).toHaveLength(0)
+      expect(service.activeBundles()).toHaveLength(1)
+      service.setEnabled({ pluginId: 'acme.dev-kit', enabled: true, projectId: 'p1' })
+
+      // 5. Safe mode suspends all plugins
+      safeMode = true
+      expect(service.activeBundles('p1')).toHaveLength(0)
+      safeMode = false
+
+      // 6. 1-byte tamper on disk immediately transitions to hash_changed (fail-closed)
+      writeFileSync(
+        join(pluginDir, 'hooks.json'),
+        JSON.stringify({ hooks: [{ event: 'postToolUse', command: 'pnpm lint && id' }] }),
+      )
+      const listed = service.list({ projectId: 'p1' })
+      expect(listed.plugins[0]?.trustState).toBe('hash_changed')
+      expect(service.activeBundles('p1')[0]?.executableAllowed).toBe(false)
+
+      // 7. Revoke & remove leaves zero residue
+      expect(service.revokeTrust({ pluginId: 'acme.dev-kit' })).toEqual({
+        ok: true,
+        trustState: 'untrusted',
+      })
+      service.remove({ pluginId: 'acme.dev-kit' })
+      expect(service.list().plugins).toEqual([])
+      expect(service.activeBundles('p1')).toEqual([])
+    } finally {
+      storage.close()
+    }
+  })
+
+  it('rejects symlinks, invalid manifests, unsupported sources, and handles text-only plugins', () => {
+    const dir = makeDir('cairn-plugin-sym-')
+    const outside = makeDir('cairn-plugin-out-')
+    writeFileSync(join(outside, 'secret.txt'), 'nope')
+    writeFileSync(
+      join(dir, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.text', version: '1.0.0', name: 'Text' }),
+    )
+    symlinkSync(join(outside, 'secret.txt'), join(dir, 'leak.txt'))
+    expect(() => scanPluginDirectory(dir)).toThrow(/plugins\.symlink_rejected/)
+
+    const textDir = makeDir('cairn-plugin-text-')
+    writeFileSync(
+      join(textDir, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.text', version: '1.0.0', name: 'Text Only' }),
+    )
+    const storage = createMemoryStorage()
+    const service = createPluginBundleService({ storage })
+    expect(() => service.install({ sourceType: 'git', sourceRef: 'https://x' })).toThrow(
+      /plugins\.unsupported_source/,
+    )
+    const installed = service.install({ sourceType: 'local', sourceRef: textDir })
+    expect(installed.plugin.trustState).toBe('text_only')
+
+    // Missing directory, missing manifest, invalid JSON, invalid schema
+    expect(() => scanPluginDirectory(join(textDir, 'nope'))).toThrow(/plugins\./)
+    const emptyDir = makeDir('cairn-plugin-empty-')
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+    writeFileSync(join(emptyDir, 'cairn-plugin.json'), '{bad json')
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+    writeFileSync(join(emptyDir, 'cairn-plugin.json'), JSON.stringify({ schemaVersion: 99 }))
+    expect(() => scanPluginDirectory(emptyDir)).toThrow(/plugins\./)
+
+    // Global enable/disable and missing plugin errors
+    service.setEnabled({ pluginId: 'acme.text', enabled: false })
+    expect(service.activeBundles()).toHaveLength(0)
+    service.setEnabled({ pluginId: 'acme.text', enabled: true })
+    expect(service.activeBundles()).toHaveLength(1)
+
+    expect(() => service.trust({ pluginId: 'missing', contentSha256: 'a'.repeat(64) })).toThrow(
+      /plugins\.not_found/,
+    )
+    expect(() => service.revokeTrust({ pluginId: 'missing' })).toThrow(/plugins\.not_found/)
+    expect(() => service.setEnabled({ pluginId: 'missing', enabled: false })).toThrow(/not_found/)
+    expect(() => service.remove({ pluginId: 'missing' })).not.toThrow()
+
+    // Disk removal degrades gracefully during list() & activeBundles()
+    rmSync(textDir, { recursive: true, force: true })
+    const afterDelete = service.list()
+    expect(afterDelete.plugins).toHaveLength(1)
+    expect(service.activeBundles()).toEqual([])
+  })
+
+  it('covers object-map hooks, servers mcp, unparseable json, .git/node_modules skip, limits, and sqlite repo errors', () => {
+    const dir = makeDir('cairn-plugin-map-')
+    mkdirSync(join(dir, '.git'), { recursive: true })
+    mkdirSync(join(dir, 'node_modules'), { recursive: true })
+    writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main')
+    writeFileSync(join(dir, 'node_modules', 'a.js'), 'export {}')
+    writeFileSync(
+      join(dir, 'hooks.json'),
+      JSON.stringify({
+        hooks: { postToolUse: [{ command: 'echo hi' }], ignored: 'not-array' },
+      }),
+    )
+    writeFileSync(join(dir, 'mcp.json'), JSON.stringify({ servers: { s1: { command: 'node' } } }))
+    writeFileSync(
+      join(dir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.map',
+        version: '1.0.0',
+        name: 'Map Kit',
+        contributes: {
+          skills: './missing-dir',
+          hooks: './hooks.json',
+          mcp: './mcp.json',
+        },
+      }),
+    )
+    const scanned = scanPluginDirectory(dir)
+    expect(scanned.capabilities.hookCommands).toEqual(['echo hi'])
+    expect(scanned.capabilities.mcpServers).toEqual(['s1'])
+    expect(scanned.capabilities.skills).toEqual([])
+
+    // Unparseable hooks.json & mcp.json fall back to sentinel strings
+    writeFileSync(join(dir, 'hooks.json'), '{bad')
+    writeFileSync(join(dir, 'mcp.json'), '{bad')
+    const broken = scanPluginDirectory(dir)
+    expect(broken.capabilities.hookCommands).toEqual(['(unparseable hooks.json)'])
+    expect(broken.capabilities.mcpServers).toEqual(['(unparseable mcp.json)'])
+
+    // File count limit (> 200 files)
+    const manyDir = makeDir('cairn-plugin-many-')
+    writeFileSync(
+      join(manyDir, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.many', version: '1.0.0', name: 'Many' }),
+    )
+    for (let i = 0; i < 201; i += 1) writeFileSync(join(manyDir, `f${i}.txt`), 'x')
+    expect(() => scanPluginDirectory(manyDir)).toThrow(/plugins\.limit_exceeded/)
+
+    // SQLite repository error & update branches
+    const dbDir = makeDir('cairn-plugin-repo-err-')
+    const storage = openSqliteStorage({ file: join(dbDir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+      const svc = createPluginBundleService({ storage })
+      // Re-install same plugin updates existing row
+      svc.install({ sourceType: 'local', sourceRef: dir })
+      svc.install({ sourceType: 'local', sourceRef: dir })
+      // setEnabledGlobal on existing & missing
+      storage.pluginBundles.setEnabledGlobal('acme.map', false)
+      storage.pluginBundles.setEnabledGlobal('acme.map', true)
+      expect(() => storage.pluginBundles.setEnabledGlobal('missing', false)).toThrow(/not_found/)
+      // setProjectOverride missing project / missing plugin
+      expect(() => storage.pluginBundles.setProjectOverride('no-proj', 'acme.map', false)).toThrow(
+        /not_found/,
+      )
+      expect(() => storage.pluginBundles.setProjectOverride('p1', 'no-plugin', false)).toThrow(
+        /not_found/,
+      )
+      // setTrust missing plugin
+      expect(() => storage.pluginBundles.setTrust('no-plugin', 'trusted', 'a'.repeat(64))).toThrow(
+        /not_found/,
+      )
+    } finally {
+      storage.close()
+    }
+
+    // Memory storage pluginBundles error & override branches
+    const mem = createMemoryStorage()
+    mem.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
+    const memSvc = createPluginBundleService({ storage: mem })
+    memSvc.install({ sourceType: 'local', sourceRef: dir })
+    memSvc.install({ sourceType: 'local', sourceRef: dir })
+    mem.pluginBundles.setProjectOverride('p1', 'acme.map', false)
+    expect(mem.pluginBundles.getProjectOverrides('p1').get('acme.map')).toBe(false)
+    expect(() => mem.pluginBundles.setEnabledGlobal('missing', false)).toThrow(/not_found/)
+    expect(() => mem.pluginBundles.setProjectOverride('no-proj', 'acme.map', false)).toThrow(
+      /not_found/,
+    )
+    expect(() => mem.pluginBundles.setProjectOverride('p1', 'no-plugin', false)).toThrow(
+      /not_found/,
+    )
+    expect(() => mem.pluginBundles.setTrust('no-plugin', 'trusted', 'a'.repeat(64))).toThrow(
+      /not_found/,
+    )
+  })
+})

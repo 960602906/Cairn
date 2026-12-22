@@ -84,6 +84,7 @@ describe('openSqliteStorage', () => {
         '0047_project-hook-trust',
         '0048_project-worktree-script-trust',
         '0049_session-fork-lineage',
+        '0050_plugin-bundles',
       ],
     })
     storage.close()
@@ -117,8 +118,10 @@ describe('openSqliteStorage', () => {
       'memory_search_fts_idx',
       'memory_vectors',
       'permission_rules',
+      'plugin_bundles',
       'project_folders',
       'project_hook_trust',
+      'project_plugin_overrides',
       'project_worktree_script_trust',
       'projects',
       'provider_configs',
@@ -403,6 +406,7 @@ describe('openSqliteStorage', () => {
       '0047_project-hook-trust',
       '0048_project-worktree-script-trust',
       '0049_session-fork-lineage',
+      '0050_plugin-bundles',
     ])
     expect(storage.projects.get('p1')?.enableProjectSkills).toBe(true)
     expect(storage.projects.get('p1')?.trustState).toBe('unknown')

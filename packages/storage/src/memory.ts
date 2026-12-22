@@ -48,6 +48,8 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     projectFolders: new Map(),
     projectHookTrust: new Map(),
     projectWorktreeScriptTrust: new Map(),
+    pluginBundles: new Map(),
+    projectPluginOverrides: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -280,6 +282,83 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
           .filter((record) => record.projectId === projectId)
           .sort((a, b) => a.configRelPath.localeCompare(b.configRelPath))
           .map(copy)
+      },
+    },
+
+    pluginBundles: {
+      get(pluginId) {
+        const record = live().pluginBundles.get(pluginId)
+        return record === undefined ? undefined : copy(record)
+      },
+      list() {
+        return [...live().pluginBundles.values()]
+          .sort((a, b) => a.installedAt - b.installedAt)
+          .map(copy)
+      },
+      upsert(input) {
+        const existing = live().pluginBundles.get(input.pluginId)
+        const at = now()
+        const record = {
+          pluginId: input.pluginId,
+          version: input.version,
+          name: input.name,
+          description: input.description,
+          ...(input.license === undefined ? {} : { license: input.license }),
+          sourceType: input.sourceType,
+          sourceRef: input.sourceRef,
+          installPath: input.installPath,
+          contentSha256: input.contentSha256,
+          ...(input.trustedSha256 === undefined ? {} : { trustedSha256: input.trustedSha256 }),
+          trustState: input.trustState,
+          enabledGlobal: input.enabledGlobal,
+          installedAt: existing?.installedAt ?? at,
+          updatedAt: at,
+        }
+        live().pluginBundles.set(input.pluginId, record)
+        return copy(record)
+      },
+      setEnabledGlobal(pluginId, enabled) {
+        const existing = live().pluginBundles.get(pluginId)
+        if (!existing) throw new StorageError(StorageErrorCode.NotFound, { pluginId })
+        live().pluginBundles.set(pluginId, {
+          ...existing,
+          enabledGlobal: enabled,
+          updatedAt: now(),
+        })
+      },
+      setProjectOverride(projectId, pluginId, enabled) {
+        if (!live().projects.has(projectId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { projectId })
+        }
+        if (!live().pluginBundles.has(pluginId)) {
+          throw new StorageError(StorageErrorCode.NotFound, { pluginId })
+        }
+        live().projectPluginOverrides.set(`${projectId}\0${pluginId}`, enabled)
+      },
+      getProjectOverrides(projectId) {
+        const map = new Map<string, boolean>()
+        const prefix = `${projectId}\0`
+        for (const [key, value] of live().projectPluginOverrides) {
+          if (key.startsWith(prefix)) map.set(key.slice(prefix.length), value)
+        }
+        return map
+      },
+      setTrust(pluginId, trustState, trustedSha256) {
+        const existing = live().pluginBundles.get(pluginId)
+        if (!existing) throw new StorageError(StorageErrorCode.NotFound, { pluginId })
+        const { trustedSha256: _old, ...rest } = existing
+        live().pluginBundles.set(pluginId, {
+          ...rest,
+          trustState,
+          ...(trustedSha256 === undefined ? {} : { trustedSha256 }),
+          updatedAt: now(),
+        })
+      },
+      remove(pluginId) {
+        live().pluginBundles.delete(pluginId)
+        for (const key of [...live().projectPluginOverrides.keys()]) {
+          if (key.endsWith(`\0${pluginId}`)) live().projectPluginOverrides.delete(key)
+        }
       },
     },
 

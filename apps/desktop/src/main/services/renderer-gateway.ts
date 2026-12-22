@@ -56,9 +56,12 @@ import { registerHookSettingsHandlers } from './renderer-gateway-hook-settings.j
 
 export type { SessionCommands } from './renderer-gateway-session-commands.js'
 import {
+  registerAgentTeamHandlers,
   registerGithubHandlers,
   registerMcpHandlers,
+  registerPluginHandlers,
   registerWorktreeHandlers,
+  type PluginBundleCommands,
   type WorktreeLifecycleCommands,
 } from './renderer-gateway-commands.js'
 import type {
@@ -195,6 +198,8 @@ export interface RendererGatewayOptions {
   readonly update: UpdateCommands
   /** Worktree 生命周期初始化脚本（M15-04）。 */
   readonly worktreeLifecycle?: WorktreeLifecycleCommands | undefined
+  /** 统一声明式插件包（ADR-0072，M16-01）。 */
+  readonly pluginBundles?: PluginBundleCommands | undefined
   /** 定时任务（ADR-0053）：任务管理、计划预览与状态推送。 */
   readonly schedule: Pick<
     ScheduleService,
@@ -585,27 +590,8 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       registerGithubHandlers(endpoint, options.github)
       registerMcpHandlers(endpoint, mcp)
       registerWorktreeHandlers(endpoint, options.worktreeLifecycle)
-      endpoint.handle('agent.list', (params) => agents.list(params))
-      endpoint.handle('agent.get', (params) => agents.get(params))
-      endpoint.handle('agent.saveDraft', (params) => agents.saveDraft(params))
-      endpoint.handle('agent.publish', (params) => agents.publish(params))
-      endpoint.handle('agent.duplicate', (params) => agents.duplicate(params))
-      endpoint.handle('agent.archive', (params) => agents.archive(params))
-      endpoint.handle('agent.unarchive', (params) => agents.unarchive(params))
-      endpoint.handle('agent.delete', (params) => agents.delete(params))
-      endpoint.handle('agent.versions', (params) => agents.versions(params))
-      endpoint.handle('agent.diff', (params) => agents.diff(params))
-      endpoint.handle('agent.export', (params) => agents.export(params))
-      endpoint.handle('agent.import', (params) => agents.import(params))
-      endpoint.handle('agent.effectiveConfig', (params) => agents.effectiveConfig(params))
-      endpoint.handle('team.list', (params) => teams.list(params))
-      endpoint.handle('team.get', (params) => teams.get(params))
-      endpoint.handle('team.versions', (params) => teams.versions(params))
-      endpoint.handle('team.saveDraft', (params) => teams.saveDraft(params))
-      endpoint.handle('team.publish', (params) => teams.publish(params))
-      endpoint.handle('team.archive', (params) => teams.archive(params))
-      endpoint.handle('team.unarchive', (params) => teams.unarchive(params))
-      endpoint.handle('team.export', (params) => teams.export(params))
+      registerPluginHandlers(endpoint, options.pluginBundles)
+      registerAgentTeamHandlers(endpoint, agents, teams)
       endpoint.handle('sandbox.status', (params) => sandbox.status(params))
       endpoint.handle('update.status', (params) => update.status(params))
       endpoint.handle('update.check', (params) => update.check(params))
