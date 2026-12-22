@@ -247,4 +247,115 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
     expect(tripped).toMatchObject({ verdict: 'ask', riskLevel: 'high', fallback: true })
     expect(callClassifier).not.toHaveBeenCalled()
   })
+
+  it('covers defaultCall (missing credentials, model error, complete failure/success), allow-window breaker, and audit error resilience', async () => {
+    // Empty userInstruction falls back to '(unknown)'
+    expect(
+      buildClassifierPrompt({
+        userInstruction: '',
+        request: makeRequest(),
+        touchedUntrustedSource: false,
+      }),
+    ).toContain('(unknown)')
+
+    // defaultCall without credentials -> fallback ask
+    const noCreds = createApprovalClassifierService({
+      settings: makeSettings('smart-auto'),
+    })
+    expect(await noCreds.evaluate('s1', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+
+    // defaultCall with hostModelConfig + credentials + complete (ok: false -> fallback, ok: true -> allow)
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'provider.timeout' } })
+      .mockResolvedValueOnce({
+        ok: true,
+        text: JSON.stringify({ verdict: 'allow', riskLevel: 'low', reason: 'safe test' }),
+        usage: { inputTokens: 10, outputTokens: 5 },
+      })
+    const throwingEvents = {
+      publish: vi.fn(() => {
+        throw new Error('disk full')
+      }),
+      readAfter: vi.fn(
+        (): PersistedEvent[] =>
+          [
+            {
+              v: EVENT_SCHEMA_VERSION,
+              sessionId: 's3',
+              runId: 'r1',
+              ts: 100,
+              seq: 1,
+              type: EventTypes.TOOL_REQUESTED,
+              payload: { toolCallId: 'tc-mcp', name: 'mcp__gh__list', input: {} },
+            },
+          ] as PersistedEvent[],
+      ),
+    }
+    const baseSettings = makeSettings('smart-auto', {
+      defaultModel: undefined,
+      smartAutoTimeoutMs: 500,
+    })
+    const withDefaultCall = createApprovalClassifierService({
+      settings: {
+        ...baseSettings,
+        hostModelConfig: (model) => ({
+          kind: 'openai',
+          baseUrl: 'https://api.example.com/v1',
+          profile: {
+            id: model.modelId,
+            contextWindow: 8_000,
+            maxOutputTokens: 1_000,
+            supportsTools: true,
+            supportsParallelToolCalls: false,
+            supportsReasoning: false,
+          },
+        }),
+        credentialRef: () => 'cred-1',
+      },
+      credentials: { resolve: vi.fn(async () => ({ apiKey: 'sk-test' })) },
+      complete,
+      events: throwingEvents,
+      sessionModel: () => MODEL,
+      allowWindowLimit: 1,
+    })
+
+    // 1st call: complete returns ok: false -> fallback ask (and publish throwing is swallowed)
+    expect(await withDefaultCall.evaluate('s3', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+
+    // 2nd call: complete returns ok: true -> allow (hits allowWindowLimit=1)
+    expect(await withDefaultCall.evaluate('s3', 'r1', makeRequest())).toMatchObject({
+      verdict: 'allow',
+      riskLevel: 'low',
+    })
+
+    // 3rd call: allowWindowLimit tripped -> fallback ask without calling complete
+    complete.mockClear()
+    expect(await withDefaultCall.evaluate('s3', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      riskLevel: 'high',
+      fallback: true,
+    })
+    expect(complete).not.toHaveBeenCalled()
+
+    // defaultCall when hostModelConfig returns undefined -> model unavailable -> fallback ask
+    const noResolvedModel = createApprovalClassifierService({
+      settings: {
+        ...makeSettings('smart-auto'),
+        hostModelConfig: () => undefined,
+        credentialRef: () => 'cred-1',
+      },
+      credentials: { resolve: vi.fn(async () => ({ apiKey: 'sk-test' })) },
+    })
+    expect(await noResolvedModel.evaluate('s4', 'r1', makeRequest())).toMatchObject({
+      verdict: 'ask',
+      fallback: true,
+    })
+  })
 })

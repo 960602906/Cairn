@@ -1,6 +1,8 @@
+import { EventEmitter } from 'node:events'
 import http from 'node:http'
 import net from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { PassThrough } from 'node:stream'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildSeatbeltProfile, sandboxExecution } from '@cairn/shell'
 import {
   startSandboxNetworkProxy,
@@ -111,13 +113,179 @@ describe('sandbox-network-proxy & three-platform enforcement (ADR-0071, M15-07)'
     expect(deniedDns.statusCode).toBe(403)
     expect(deniedDns.body).toContain('dns_failed')
 
+    // 7. Non-Basic auth -> 407
+    const wrongScheme = await httpViaProxy(proxy.port, 'http://registry.npmjs.org/', 'Bearer abc')
+    expect(wrongScheme.statusCode).toBe(407)
+
+    // 8. Malformed HTTP URL -> 400
+    const badUrl = await httpViaProxy(proxy.port, 'not-a-valid-url', validAuth)
+    expect(badUrl.statusCode).toBe(400)
+
+    // 9. Malformed CONNECT targets -> 400
+    const badConnectNoColon = await connectViaProxy(proxy.port, 'registry.npmjs.org', validAuth)
+    expect(badConnectNoColon).toContain('400')
+    const badConnectPort = await connectViaProxy(proxy.port, 'registry.npmjs.org:99999', validAuth)
+    expect(badConnectPort).toContain('400')
+
+    // 10. IPv6 literal in CONNECT -> 403 ip_literal_blocked
+    const deniedIpv6 = await connectViaProxy(proxy.port, '[::1]:443', validAuth)
+    expect(deniedIpv6).toContain('403')
+    expect(deniedIpv6).toContain('ip_literal_blocked')
+
     expect(blocked.map((b) => b.reason)).toEqual([
       'domain_not_allowed',
       'port_not_allowed',
       'ip_literal_blocked',
       'private_ip_blocked',
       'dns_failed',
+      'ip_literal_blocked',
     ])
+  })
+
+  it('forwards allowed HTTP/HTTPS and CONNECT requests and handles empty DNS and upstream errors', async () => {
+    const proxy = await startSandboxNetworkProxy({
+      allowedDomains: () => ['registry.npmjs.org', 'empty.example.com'],
+      resolveHost: async (host) => {
+        if (host === 'empty.example.com') return []
+        return ['93.184.216.34']
+      },
+    })
+    proxies.push(proxy)
+    const validAuth = `Basic ${Buffer.from(`cairn:${proxy.token}`).toString('base64')}`
+
+    // Empty DNS result -> 403 private_ip_blocked (without onBlocked handler)
+    const emptyDns = await httpViaProxy(proxy.port, 'https://empty.example.com/pkg', validAuth)
+    expect(emptyDns.statusCode).toBe(403)
+    expect(emptyDns.body).toContain('private_ip_blocked')
+
+    // Allowed HTTP forwarding (mocked upstream response)
+    const origRequest = http.request
+    const reqSpy = vi
+      .spyOn(http, 'request')
+      .mockImplementationOnce((_opts: unknown, cb?: unknown) => {
+        const fakeUpstream = new PassThrough() as unknown as http.ClientRequest
+        const fakeResStream = new PassThrough()
+        const fakeRes = fakeResStream as unknown as http.IncomingMessage
+        fakeRes.statusCode = 200
+        fakeRes.headers = { 'content-type': 'text/plain' }
+        queueMicrotask(() => {
+          ;(cb as (res: http.IncomingMessage) => void)(fakeRes)
+          fakeResStream.end('proxied-ok')
+        })
+        return fakeUpstream
+      })
+      .mockImplementationOnce(() => {
+        const fakeUpstream = new PassThrough() as unknown as http.ClientRequest
+        queueMicrotask(() => {
+          fakeUpstream.emit('error', new Error('ECONNREFUSED'))
+        })
+        return fakeUpstream
+      })
+
+    try {
+      // Use real http.request to talk to proxy, mocked http.request is called inside proxy
+      const okRes = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+        const req = origRequest(
+          {
+            host: '127.0.0.1',
+            port: proxy.port,
+            method: 'GET',
+            path: 'http://registry.npmjs.org/cairn?v=1',
+            headers: { 'Proxy-Authorization': validAuth },
+          },
+          (res) => {
+            let body = ''
+            res.setEncoding('utf8')
+            res.on('data', (c) => (body += c))
+            res.on('end', () => resolve({ statusCode: res.statusCode ?? 0, body }))
+          },
+        )
+        req.on('error', reject)
+        req.end()
+      })
+      expect(okRes).toEqual({ statusCode: 200, body: 'proxied-ok' })
+
+      const errRes = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+        const req = origRequest(
+          {
+            host: '127.0.0.1',
+            port: proxy.port,
+            method: 'GET',
+            path: 'http://registry.npmjs.org/fail',
+            headers: { 'Proxy-Authorization': validAuth },
+          },
+          (res) => {
+            let body = ''
+            res.setEncoding('utf8')
+            res.on('data', (c) => (body += c))
+            res.on('end', () => resolve({ statusCode: res.statusCode ?? 0, body }))
+          },
+        )
+        req.on('error', reject)
+        req.end()
+      })
+      expect(errRes.statusCode).toBe(502)
+      expect(errRes.body).toBe('Bad Gateway')
+    } finally {
+      reqSpy.mockRestore()
+    }
+
+    // Allowed CONNECT forwarding (mocked upstream socket) + error handling
+    const origConnect = net.connect
+    const netSpy = vi
+      .spyOn(net, 'connect')
+      .mockImplementationOnce((_port: unknown, _host?: unknown, cb?: unknown) => {
+        const fakeSocket = new PassThrough() as unknown as net.Socket
+        fakeSocket.destroy = vi.fn(() => fakeSocket)
+        queueMicrotask(() => {
+          ;(cb as () => void)()
+          fakeSocket.end('tunnel-reply')
+        })
+        return fakeSocket
+      })
+      .mockImplementationOnce(() => {
+        const fakeSocket = new EventEmitter() as unknown as net.Socket
+        fakeSocket.destroy = vi.fn(() => fakeSocket)
+        queueMicrotask(() => {
+          fakeSocket.emit('error', new Error('ECONNRESET'))
+        })
+        return fakeSocket
+      })
+
+    try {
+      const tunnelRes = await new Promise<string>((resolve, reject) => {
+        const s = origConnect(proxy.port, '127.0.0.1', () => {
+          s.write(
+            `CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\nProxy-Authorization: ${validAuth}\r\n\r\nHELLO`,
+          )
+        })
+        let data = ''
+        s.setEncoding('utf8')
+        s.on('data', (chunk) => {
+          data += chunk
+          if (data.includes('tunnel-reply')) {
+            s.destroy()
+            resolve(data)
+          }
+        })
+        s.on('error', reject)
+      })
+      expect(tunnelRes).toContain('200 Connection Established')
+      expect(tunnelRes).toContain('tunnel-reply')
+
+      const closedOnErr = await new Promise<boolean>((resolve) => {
+        const s = origConnect(proxy.port, '127.0.0.1', () => {
+          s.write(
+            `CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\nProxy-Authorization: ${validAuth}\r\n\r\n`,
+          )
+        })
+        s.on('close', () => resolve(true))
+        s.on('error', () => resolve(true))
+      })
+      expect(closedOnErr).toBe(true)
+    } finally {
+      netSpy.mockRestore()
+    }
   })
 
   it('generates Seatbelt loopback proxy rule and reports honest networkEnforcement across platforms', () => {

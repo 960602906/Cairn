@@ -248,5 +248,32 @@ describe('session-fork-service (M15-05)', () => {
     await expect(service.fork({ sessionId: res.sessionId, upToSeq: 0 })).rejects.toThrow(
       /rpc\.invalid_params/,
     )
+
+    // Cover empty title fallback, unpinned memory, and CHECKPOINT_CREATED with `commit` field
+    storage.sessions.create({
+      sessionId: 's-empty',
+      projectId: 'p1',
+      workspacePath: '/repo',
+      title: '',
+    })
+    storage.memories.create({
+      memoryId: 'm-unpinned',
+      scope: 'session',
+      sessionId: 's-empty',
+      content: 'unpinned note',
+      source: 'user',
+    })
+    storage.events.append([
+      ev('s-empty', 1, 500, EventTypes.CHECKPOINT_CREATED, {
+        commit: 'deadbeef',
+        reason: 'turn_start',
+      }),
+    ])
+    const createIso = vi.fn(async () => ({ workspacePath: '/repo' }))
+    const svc2 = createSessionForkService({ storage, createIsolatedWorkspace: createIso })
+    const res2 = await svc2.fork({ sessionId: 's-empty', upToSeq: 1, createWorktree: true })
+    expect(res2.title).toBe('Session (Fork)')
+    expect(res2.worktree).toBe(false)
+    expect(createIso).toHaveBeenCalledWith(expect.objectContaining({ baseCommit: 'deadbeef' }))
   })
 })
