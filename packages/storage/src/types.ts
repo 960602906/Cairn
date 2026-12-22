@@ -28,9 +28,11 @@ import type { McpServerStore, McpToolPrefStore } from './mcp-types.js'
 import type { SessionMessageStore } from './session-message-types.js'
 import type { SessionStore } from './session-types.js'
 import type { PluginBundleStore } from './plugin-bundle-types.js'
+import type { NotificationChannelStore } from './channel-types.js'
 
 export * from './mcp-types.js'
 export * from './plugin-bundle-types.js'
+export * from './channel-types.js'
 
 export const StorageErrorCode = {
   /** 记录不存在。 */
@@ -742,6 +744,8 @@ export interface Storage {
   readonly projectWorktreeScriptTrust: ProjectWorktreeScriptTrustStore
   /** 统一声明式插件包（ADR-0072，M16-01）。 */
   readonly pluginBundles: PluginBundleStore
+  /** 本地优先消息通道（ADR-0073，M16-02）。 */
+  readonly notificationChannels: NotificationChannelStore
   readonly sessions: SessionStore
   /** 跨会话消息信箱（ADR-0067）。 */
   readonly messages: SessionMessageStore

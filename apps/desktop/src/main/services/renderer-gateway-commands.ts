@@ -375,4 +375,27 @@ export function registerAgentTeamHandlers(
   endpoint.handle('team.export', (params) => teams.export(params))
 }
 
+export interface ChannelCommands {
+  readonly list: () => z.input<Requests['channels.list']['result']>
+  readonly upsert: (
+    params: z.output<Requests['channels.upsert']['params']>,
+  ) => z.input<Requests['channels.upsert']['result']>
+  readonly remove: (channelId: string) => z.input<Requests['channels.remove']['result']>
+  readonly test: (channelId: string) => Promise<z.input<Requests['channels.test']['result']>>
+}
+
+export function registerChannelHandlers(
+  endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
+  channels?: ChannelCommands,
+): void {
+  const requireService = () => {
+    if (!channels) throw new RpcError('channels.unavailable')
+    return channels
+  }
+  endpoint.handle('channels.list', () => requireService().list())
+  endpoint.handle('channels.upsert', (params) => requireService().upsert(params))
+  endpoint.handle('channels.remove', (params) => requireService().remove(params.channelId))
+  endpoint.handle('channels.test', (params) => requireService().test(params.channelId))
+}
+
 export type Timer = ReturnType<typeof setTimeout>

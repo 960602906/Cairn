@@ -38,7 +38,7 @@ describe('project trust migration（M13-03）', () => {
     try {
       expect(storage.migration).toMatchObject({
         from: 43,
-        to: 50,
+        to: 51,
         applied: [
           '0044_project-trust',
           '0045_session-workspace-reclaimed',
@@ -47,6 +47,7 @@ describe('project trust migration（M13-03）', () => {
           '0048_project-worktree-script-trust',
           '0049_session-fork-lineage',
           '0050_plugin-bundles',
+          '0051_notification-channels',
         ],
       })
       expect(storage.projects.get('legacy')?.trustState).toBe('unknown')
@@ -95,6 +96,7 @@ describe('project trust migration（M13-03）', () => {
         '0048_project-worktree-script-trust',
         '0049_session-fork-lineage',
         '0050_plugin-bundles',
+        '0051_notification-channels',
       ])
       expect(storage.projects.get('p1')?.trustState).toBe('unknown')
     } finally {

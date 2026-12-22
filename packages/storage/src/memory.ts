@@ -50,6 +50,7 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
     projectWorktreeScriptTrust: new Map(),
     pluginBundles: new Map(),
     projectPluginOverrides: new Map(),
+    notificationChannels: new Map(),
     sessions: new Map(),
     sessionListHeads: new Map(),
     providers: [],
@@ -359,6 +360,42 @@ export function createMemoryStorage(options: StorageOptions = {}): Storage {
         for (const key of [...live().projectPluginOverrides.keys()]) {
           if (key.endsWith(`\0${pluginId}`)) live().projectPluginOverrides.delete(key)
         }
+      },
+    },
+
+    notificationChannels: {
+      get(channelId) {
+        const record = live().notificationChannels.get(channelId)
+        return record === undefined ? undefined : copy(record)
+      },
+      list() {
+        return [...live().notificationChannels.values()]
+          .sort((a, b) => a.createdAt - b.createdAt)
+          .map(copy)
+      },
+      upsert(input) {
+        const existing = live().notificationChannels.get(input.channelId)
+        const at = now()
+        const record = {
+          channelId: input.channelId,
+          type: input.type,
+          name: input.name,
+          enabled: input.enabled,
+          events: [...input.events],
+          ...(input.projectIds === undefined ? {} : { projectIds: [...input.projectIds] }),
+          ...(input.endpointUrl === undefined ? {} : { endpointUrl: input.endpointUrl }),
+          ...(input.secretRef === undefined ? {} : { secretRef: input.secretRef }),
+          ...(input.allowedSenderIds === undefined
+            ? {}
+            : { allowedSenderIds: [...input.allowedSenderIds] }),
+          createdAt: existing?.createdAt ?? at,
+          updatedAt: at,
+        }
+        live().notificationChannels.set(input.channelId, record)
+        return copy(record)
+      },
+      remove(channelId) {
+        live().notificationChannels.delete(channelId)
       },
     },
 

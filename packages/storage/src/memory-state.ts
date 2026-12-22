@@ -17,6 +17,7 @@ import type {
   McpToolPref,
   MemoryEntryRecord,
   MemoryVectorRecord,
+  NotificationChannelRecord,
   PermissionRuleRecord,
   PluginBundleRecord,
   ProjectHookTrustRecord,
@@ -43,6 +44,7 @@ export interface MemoryState {
   projectWorktreeScriptTrust: Map<string, ProjectWorktreeScriptTrustRecord>
   pluginBundles: Map<string, PluginBundleRecord>
   projectPluginOverrides: Map<string, boolean>
+  notificationChannels: Map<string, NotificationChannelRecord>
   sessions: Map<string, SessionRecord>
   /** 会话列表头投影（M12-07）；与 `sessions` 同生命周期。 */
   sessionListHeads: Map<string, SessionListHeadRecord>
@@ -93,6 +95,7 @@ export function cloneMemoryState(state: MemoryState): MemoryState {
     projectWorktreeScriptTrust: new Map(state.projectWorktreeScriptTrust),
     pluginBundles: new Map(state.pluginBundles),
     projectPluginOverrides: new Map(state.projectPluginOverrides),
+    notificationChannels: new Map(state.notificationChannels),
     sessions: new Map(state.sessions),
     sessionListHeads: new Map(state.sessionListHeads),
     providers: state.providers,

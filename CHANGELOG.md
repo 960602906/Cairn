@@ -23,6 +23,9 @@
 
 ### Added
 
+- 本地优先消息通道核心与出站 Webhook（ADR-0073，M16-02）：新增 `packages/protocol/src/channels.ts`、迁移 `0051`（`notification_channels` 表，仅存 `secret_ref` 零明文密钥）、`webhook-channel.ts`（HMAC-SHA256 签名 `X-Cairn-Signature-256`、防重放时间戳、指数退避重试）与 `channel-service.ts`（严格 `redact` 脱敏摘要、安全模式暂停、投递日志），以及 `channels.*` IPC 与 `ChannelsSettings` 设置面板。
+  Local-first notification channels and outbound Webhooks (ADR-0073, M16-02): added `packages/protocol/src/channels.ts`, migration `0051` (`notification_channels` storing only `secret_ref`, never plaintext secrets), `webhook-channel.ts` (HMAC-SHA256 `X-Cairn-Signature-256`, timestamp header, exponential backoff retries), `channel-service.ts` (strict `redact` payload sanitization, Safe Mode pause, delivery log), `channels.*` RPCs, and `ChannelsSettings` UI.
+
 - 统一声明式插件包体系（Plugin Bundle，ADR-0072，M16-01）：新增 `cairn-plugin.json` 清单协议、迁移 `0050`（`plugin_bundles` / `project_plugin_overrides`）、只读原位挂载引擎 `plugin-bundle-service.ts`（拒绝符号链接逃逸、限制文件数/体积、按 `contentSha256` 门控可执行 Hooks/MCP 并在 1 字节改动后 fail-closed 暂停、安全模式全局暂停、卸载零残留），以及 `plugins.*` IPC 与 `PluginsSettings` 设置面板。
   Unified declarative Plugin Bundles (ADR-0072, M16-01): added `cairn-plugin.json` manifest schema, migration `0050` (`plugin_bundles` / `project_plugin_overrides`), read-only in-place mounting in `plugin-bundle-service.ts` (symlink/limit guards, `contentSha256` executable trust gating with fail-closed `hash_changed`, Safe Mode suspension, zero-residue uninstall), `plugins.*` RPCs, and `PluginsSettings` UI.
 
