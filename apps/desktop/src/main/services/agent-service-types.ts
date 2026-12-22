@@ -22,6 +22,7 @@ import type {
 } from '@cairn/protocol'
 import type { SessionEventService } from './event-service.js'
 import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
+import type { PluginBundleService } from './plugin-bundle-service.js'
 
 export interface AgentServiceOptions {
   readonly storage: Pick<Storage, 'agents' | 'sessions' | 'mcpServers'> &
@@ -39,6 +40,7 @@ export interface AgentServiceOptions {
   readonly models: { has(model: ModelRef): boolean }
   readonly now?: () => number
   readonly createId?: () => string
+  readonly pluginBundles?: Pick<PluginBundleService, 'activeBundles'> | undefined
 }
 
 /** 界面可调用的 Agent 命令（M3-11）。 */

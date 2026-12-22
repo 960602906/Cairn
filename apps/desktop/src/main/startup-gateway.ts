@@ -20,11 +20,12 @@ import { createWorktreeLifecycleService } from './services/worktree-lifecycle-se
 import { createSessionForkService } from './services/session-fork-service.js'
 import { createApprovalClassifierService } from './services/approval-classifier-service.js'
 import { createPluginBundleService } from './services/plugin-bundle-service.js'
-import { createChannelService } from './services/channel-service.js'
-import { createRemoteApprovalBroker } from './services/remote-approval-broker.js'
-import { sendTelegramNotification } from './services/telegram-channel.js'
-import { sendSlackNotification } from './services/slack-channel.js'
-import { sendFeishuNotification } from './services/feishu-channel.js'
+import {
+  createChannelRuntime,
+  createStartupChannelWiring,
+  type StartupChannelWiringOptions,
+} from './startup-channel-wiring.js'
+import type { ScheduledTaskRecord, ScheduledTaskRunRecord } from '@cairn/storage'
 import { applyWindowChrome, nativeThemeSource } from './window-chrome-main.js'
 
 export interface StartupGatewayDeps {
@@ -72,8 +73,13 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     teams,
     terminalService,
     updates,
+    paths,
+    pluginGit,
   } = deps
-  const slashCommands = createSlashCommandService({ storage })
+  const slashCommands = createSlashCommandService({
+    storage,
+    ...(deps.pluginBundles ? { pluginBundles: deps.pluginBundles } : {}),
+  })
   const workspaceTrust = createWorkspaceTrustService({
     storage,
     safeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
@@ -105,29 +111,24 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     isUnattended: (sessionId) => storage.sessions.get(sessionId)?.kind === 'scheduled',
   })
   approvals?.setClassifier?.(approvalClassifier)
-  const pluginBundles = createPluginBundleService({
-    storage,
-    isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
-  })
-  const channels = createChannelService({
+  const pluginBundles =
+    deps.pluginBundles ??
+    createPluginBundleService({
+      storage,
+      isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
+      ...(paths?.root ? { cacheRoot: join(paths.root, 'plugin-bundles') } : {}),
+      ...(pluginGit ? { git: pluginGit } : {}),
+      getCatalogUrl: () => settings.get().pluginCatalogUrl,
+      setCatalogUrl: (url) => {
+        settings.update({ pluginCatalogUrl: url ?? null })
+      },
+    })
+  const { channels, remoteBroker } = createChannelRuntime({
     storage,
     credentials,
-    isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
-    adapters: {
-      telegram: ({ channel, secret, payload }) =>
-        sendTelegramNotification({ channel, botToken: secret, payload }),
-      slack: ({ channel, secret, payload }) =>
-        sendSlackNotification({ channel, botToken: secret, payload }),
-      feishu: ({ channel, secret, payload }) =>
-        sendFeishuNotification({ channel, accessToken: secret, payload }),
-    },
-  })
-  const remoteBroker = createRemoteApprovalBroker({
-    storage,
     approvals,
+    sessions,
     isSafeMode: () => Boolean(deps['getSafeMode']?.()?.enabled),
-    onAbortRun: (sessionId) => sessions.abort({ sessionId }),
-    onPauseGoal: (sessionId) => sessions.pauseGoal({ sessionId }),
   })
 
   const githubService = createGithubService({ storage, settings, credentials })
@@ -155,6 +156,7 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
     ensureSessionWorkspace: worktreeWiring?.ensureSessionWorkspace,
     worktreeLifecycle,
     pluginBundles,
+    ...(deps.refreshPluginRuntime ? { refreshPluginRuntime: deps.refreshPluginRuntime } : {}),
     channels: {
       list: () => channels.list(),
       upsert: (params) => channels.upsert(params),
@@ -289,5 +291,25 @@ export function createStartupGateway(deps: StartupGatewayDeps) {
   })
 
   gatewayRef.current = gateway
-  return gateway
+  return { gateway, channels, remoteBroker }
+}
+
+/** 装配 IPC 网关与通道生产接线（保持 `startup.ts` 体量）。 */
+export function installStartupGatewayWithChannelWiring(options: {
+  readonly gatewayDeps: StartupGatewayDeps
+  readonly scheduleChannelFinishedRef: {
+    notify?: (run: ScheduledTaskRunRecord, task: ScheduledTaskRecord) => void
+  }
+  readonly scheduleNotifierRef: { openSession?: (sessionId: string) => void }
+  readonly wiring: Omit<StartupChannelWiringOptions, 'channels' | 'remoteBroker'>
+}) {
+  const { gateway, channels, remoteBroker } = createStartupGateway(options.gatewayDeps)
+  const channelWiring = createStartupChannelWiring({
+    ...options.wiring,
+    channels,
+    remoteBroker,
+  })
+  options.scheduleChannelFinishedRef.notify = channelWiring.onScheduleRunFinished
+  options.scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
+  return { gateway, channelWiring }
 }

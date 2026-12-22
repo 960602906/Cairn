@@ -34,6 +34,8 @@ import {
   type SkillSummary,
 } from '@cairn/protocol'
 import type { SkillPref, Storage } from '@cairn/storage'
+import type { PluginBundleService } from './plugin-bundle-service.js'
+import { activeBundlesOf, loadPluginSkills } from './plugin-bundle-contributions.js'
 
 /** 安装时让用户选择的来源种类（M3-08）。 */
 export type SkillPickKind = SkillInstallSource['kind']
@@ -69,6 +71,8 @@ export interface SkillServiceOptions {
   readonly now?: () => number
   /** 扫描结果缓存有效期；根目录 mtime 变化或安装/卸载后立即失效。 */
   readonly scanCacheTtlMs?: number
+  /** 声明式插件包（M16-01）：技能优先级最低（0），不写入本地库。 */
+  readonly pluginBundles?: Pick<PluginBundleService, 'activeBundles'> | undefined
 }
 
 export interface SkillCommands {
@@ -233,6 +237,14 @@ export function createSkillService(options: SkillServiceOptions): SkillCommands 
           priority,
         })
       }
+    }
+    for (const plugin of loadPluginSkills(activeBundlesOf(options.pluginBundles, projectId))) {
+      raw.push({
+        source: 'plugin',
+        directory: plugin.directory,
+        skill: plugin.skill,
+        priority: 0,
+      })
     }
     pushRoot(options.builtinDir, 'builtin', 1, undefined)
     pushRoot(options.agentsDir, 'agents', 2, undefined)

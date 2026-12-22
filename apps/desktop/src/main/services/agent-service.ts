@@ -50,6 +50,7 @@ export type { AgentCommands, AgentService, AgentServiceOptions } from './agent-s
 import { formatAgentMarkdown, parseAgentMarkdown } from './agent-markdown.js'
 import { createAgentProjectBridge } from './agent-project-bridge.js'
 import { isProjectAgentId, parseProjectAgentId } from './agent-project-loader.js'
+import { isPluginAgentId, parsePluginAgentId } from './plugin-bundle-contributions.js'
 import { untrustedWorkspaceTrust } from './workspace-trust-service.js'
 import {
   agentDraftHash,
@@ -80,6 +81,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     workspaceTrust: options.workspaceTrust ?? untrustedWorkspaceTrust,
     now,
     isBuiltin: (agentId) => builtinAgent(agentId) !== undefined,
+    pluginBundles: options.pluginBundles,
   })
 
   const finalizeDefinition = (definition: AgentDefinition): AgentDefinition =>
@@ -168,6 +170,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       ...(published ? { published } : {}),
       validation: validate(fields),
       ...(record.source === 'project' ? project.meta(agentId) : {}),
+      ...(isPluginAgentId(agentId) ? project.pluginMeta(agentId) : {}),
     }
   }
 
@@ -232,6 +235,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         : {}),
       updatedAt: record.updatedAt,
       ...(record.source === 'project' ? project.meta(agentId) : {}),
+      ...(isPluginAgentId(agentId) ? project.pluginMeta(agentId) : {}),
     }
   }
 
@@ -437,8 +441,17 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         project.sync(entry)
         return entry.agentId
       })
+      const pluginIds = project.pluginEntriesFor(input).map((entry) => {
+        project.syncPlugin(entry)
+        return entry.agentId
+      })
       const all = [
-        ...new Set([...BUILTIN_AGENTS.map((agent) => agent.id), ...storageIds, ...projectIds]),
+        ...new Set([
+          ...BUILTIN_AGENTS.map((agent) => agent.id),
+          ...storageIds,
+          ...projectIds,
+          ...pluginIds,
+        ]),
       ]
       const query = input.query?.trim().toLowerCase()
       const agents = all
@@ -734,14 +747,27 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         const entry = project.loader.findForSession(sessionId, agentId)
         return entry ? project.sync(entry) : undefined
       }
+      if (isPluginAgentId(agentId)) {
+        const session = storage.sessions.get(sessionId)
+        if (!session) return undefined
+        const entry = project
+          .pluginEntriesFor({ sessionId })
+          .find((item) => item.agentId === agentId)
+        return entry ? project.syncPlugin(entry) : undefined
+      }
       return publishedOf(agentId)
     },
 
     projectAgentIdsForSession(sessionId) {
-      return project.loader.listForSession(sessionId).map((entry) => {
+      const projectIds = project.loader.listForSession(sessionId).map((entry) => {
         project.sync(entry)
         return entry.agentId
       })
+      const pluginIds = project.pluginEntriesFor({ sessionId }).map((entry) => {
+        project.syncPlugin(entry)
+        return entry.agentId
+      })
+      return [...projectIds, ...pluginIds]
     },
 
     skillsFor(ref, sessionId) {

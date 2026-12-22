@@ -12,6 +12,9 @@ export interface TelegramUpdate {
     readonly id: string
     readonly from?: { readonly id?: number | string }
     readonly data?: string
+    readonly message?: {
+      readonly chat?: { readonly type?: string }
+    }
   }
 }
 

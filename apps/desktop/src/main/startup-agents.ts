@@ -13,6 +13,7 @@ export interface StartupAgentsDeps {
   readonly mcp: AgentOptions['mcp']
   readonly models: AgentOptions['models']
   readonly safeMode: boolean
+  readonly pluginBundles?: AgentOptions['pluginBundles']
 }
 
 export function createStartupAgents(deps: StartupAgentsDeps): { agents: AgentService } {
@@ -27,6 +28,7 @@ export function createStartupAgents(deps: StartupAgentsDeps): { agents: AgentSer
     mcp: deps.mcp,
     models: deps.models,
     workspaceTrust,
+    pluginBundles: deps.pluginBundles,
   })
   return { agents }
 }

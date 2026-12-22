@@ -43,6 +43,9 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     ]
 
     const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'plugins.getCatalogUrl') {
+        return { catalogUrl: 'https://example.com/catalog.json' }
+      }
       if (method === 'plugins.list') return { safeMode: false, plugins }
       if (method === 'plugins.trust') {
         plugins = plugins.map((p) => ({ ...p, trustState: 'trusted' }))
@@ -96,48 +99,58 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
       expect(screen.getByText('暂未安装任何插件包。')).toBeTruthy()
     })
 
-    fireEvent.change(screen.getByLabelText('本地插件目录路径'), { target: { value: '/new-kit' } })
-    fireEvent.submit(screen.getByRole('button', { name: '安装' }).closest('form')!)
+    fireEvent.change(screen.getByLabelText('仓库 URL'), {
+      target: { value: 'https://github.com/acme/kit.git' },
+    })
+    fireEvent.change(screen.getByLabelText('标签或 commit SHA'), { target: { value: 'main' } })
+    fireEvent.click(screen.getByRole('button', { name: '从 Git 安装' }))
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith('plugins.install', {
-        sourceType: 'local',
-        sourceRef: '/new-kit',
+        sourceType: 'git',
+        sourceRef: JSON.stringify({ repoUrl: 'https://github.com/acme/kit.git', ref: 'main' }),
       })
     })
   })
 
   it('shows safeMode banner, handles load/install errors, and renders text_only plugins', async () => {
-    const request = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('load fail'))
-      .mockResolvedValueOnce({
-        safeMode: true,
-        plugins: [
-          {
-            id: 'acme.text',
-            version: '1.0.0',
-            name: 'Text Only',
-            sourceType: 'local',
-            sourceRef: '/t',
-            installPath: '/t',
-            contentSha256: HASH,
-            trustState: 'text_only',
-            enabledGlobal: true,
-            capabilities: {
-              skills: [],
-              rules: [],
-              commands: [],
-              agents: [],
-              hookCommands: [],
-              mcpServers: [],
-              hasExecutable: false,
+    let failLoad = true
+    const request = vi.fn(async (method: string) => {
+      if (failLoad) throw new Error('load fail')
+      if (method === 'plugins.getCatalogUrl') {
+        return { catalogUrl: 'https://example.com/catalog.json' }
+      }
+      if (method === 'plugins.list') {
+        return {
+          safeMode: true,
+          plugins: [
+            {
+              id: 'acme.text',
+              version: '1.0.0',
+              name: 'Text Only',
+              sourceType: 'local',
+              sourceRef: '/t',
+              installPath: '/t',
+              contentSha256: HASH,
+              trustState: 'text_only',
+              enabledGlobal: true,
+              capabilities: {
+                skills: [],
+                rules: [],
+                commands: [],
+                agents: [],
+                hookCommands: [],
+                mcpServers: [],
+                hasExecutable: false,
+              },
+              installedAt: 1,
+              updatedAt: 1,
             },
-            installedAt: 1,
-            updatedAt: 1,
-          },
-        ],
-      })
-      .mockRejectedValueOnce(new Error('install fail'))
+          ],
+        }
+      }
+      if (method === 'plugins.install') throw new Error('install fail')
+      return {}
+    })
 
     const { rerender } = render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -148,18 +161,22 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })
 
-    // Re-render with new api instance to trigger load() -> safeMode + text_only
+    failLoad = false
     rerender(
       <I18nextProvider i18n={createI18n('zh-CN')}>
-        <PluginsSettings api={{ request: vi.fn((...a) => request(...a)) } as unknown as MainApi} />
+        <PluginsSettings api={{ request } as unknown as MainApi} />
       </I18nextProvider>,
     )
     await waitFor(() => {
       expect(screen.getByTestId('plugin-row-acme.text')).toBeTruthy()
+      expect(screen.getByText('当前处于安全模式，所有插件包已全局暂停。')).toBeTruthy()
     })
 
-    fireEvent.change(screen.getByLabelText('本地插件目录路径'), { target: { value: '/bad' } })
-    fireEvent.submit(screen.getByRole('button', { name: '安装' }).closest('form')!)
+    fireEvent.change(screen.getByLabelText('仓库 URL'), {
+      target: { value: 'https://github.com/acme/bad.git' },
+    })
+    fireEvent.change(screen.getByLabelText('标签或 commit SHA'), { target: { value: 'main' } })
+    fireEvent.click(screen.getByRole('button', { name: '从 Git 安装' }))
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })

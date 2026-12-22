@@ -41,6 +41,7 @@ export function completeStartup(deps: { readonly [key: string]: any }): void {
     reportError,
     safeModeEnabled,
     schedule,
+    channelWiring,
     sessions,
     stableRunMs,
     startSmoke,
@@ -64,6 +65,7 @@ export function completeStartup(deps: { readonly [key: string]: any }): void {
     void mcp.initialize()
     updates.start()
     schedule.start()
+    channelWiring?.start()
     if (onStableRun) {
       const timer = setTimeout(() => {
         onStableRun()
@@ -99,6 +101,7 @@ export function registerBeforeQuit(deps: { readonly [key: string]: any }): void 
     quitGuard,
     reportError,
     safeMode,
+    channelWiring,
     schedule,
     sessions,
     shutdownTimeoutMs,
@@ -122,6 +125,7 @@ export function registerBeforeQuit(deps: { readonly [key: string]: any }): void 
     activityNotifier.close()
     artifacts.dispose()
     gateway.close()
+    channelWiring?.stop()
     schedule.stop()
     updates.stop()
     void mcp.close()

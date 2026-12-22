@@ -329,22 +329,48 @@ export interface PluginBundleCommands {
   readonly remove: (
     params: z.output<Requests['plugins.remove']['params']>,
   ) => z.input<Requests['plugins.remove']['result']>
+  readonly getCatalogUrl: () => z.input<Requests['plugins.getCatalogUrl']['result']>
+  readonly setCatalogUrl: (
+    params: z.output<Requests['plugins.setCatalogUrl']['params']>,
+  ) => z.input<Requests['plugins.setCatalogUrl']['result']>
+  readonly fetchCatalog: (
+    params: z.output<Requests['plugins.fetchCatalog']['params']>,
+  ) => Promise<z.input<Requests['plugins.fetchCatalog']['result']>>
+  readonly installCatalogEntry: (
+    params: z.output<Requests['plugins.installCatalogEntry']['params']>,
+  ) => Promise<z.input<Requests['plugins.installCatalogEntry']['result']>>
 }
 
 export function registerPluginHandlers(
   endpoint: Pick<RpcEndpoint<typeof MainForRenderer, typeof RendererForMain>, 'handle'>,
   pluginBundles?: PluginBundleCommands,
+  onPluginsChanged?: () => void | Promise<void>,
 ): void {
   const requireService = () => {
     if (!pluginBundles) throw new RpcError('plugins.unavailable')
     return pluginBundles
   }
+  const afterChange = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    const result = await work()
+    await onPluginsChanged?.()
+    return result
+  }
   endpoint.handle('plugins.list', (params) => requireService().list(params))
-  endpoint.handle('plugins.install', (params) => requireService().install(params))
-  endpoint.handle('plugins.setEnabled', (params) => requireService().setEnabled(params))
-  endpoint.handle('plugins.trust', (params) => requireService().trust(params))
-  endpoint.handle('plugins.revokeTrust', (params) => requireService().revokeTrust(params))
-  endpoint.handle('plugins.remove', (params) => requireService().remove(params))
+  endpoint.handle('plugins.install', (params) => afterChange(() => requireService().install(params)))
+  endpoint.handle('plugins.setEnabled', (params) =>
+    afterChange(() => requireService().setEnabled(params)),
+  )
+  endpoint.handle('plugins.trust', (params) => afterChange(() => requireService().trust(params)))
+  endpoint.handle('plugins.revokeTrust', (params) =>
+    afterChange(() => requireService().revokeTrust(params)),
+  )
+  endpoint.handle('plugins.remove', (params) => afterChange(() => requireService().remove(params)))
+  endpoint.handle('plugins.getCatalogUrl', () => requireService().getCatalogUrl())
+  endpoint.handle('plugins.setCatalogUrl', (params) => requireService().setCatalogUrl(params))
+  endpoint.handle('plugins.fetchCatalog', (params) => requireService().fetchCatalog(params))
+  endpoint.handle('plugins.installCatalogEntry', (params) =>
+    afterChange(() => requireService().installCatalogEntry(params)),
+  )
 }
 
 export function registerAgentTeamHandlers(

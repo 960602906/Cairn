@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_PLUGIN_CATALOG_URL } from '@cairn/protocol'
 import { createMemoryStorage, openSqliteStorage } from '@cairn/storage'
 import { createPluginBundleService, scanPluginDirectory } from './plugin-bundle-service.js'
 
@@ -16,7 +17,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   })
 
-  it('installs, reviews executable capabilities, detects 1-byte tampering, enforces safe mode, and uninstalls cleanly', () => {
+  it('installs, reviews executable capabilities, detects 1-byte tampering, enforces safe mode, and uninstalls cleanly', async () => {
     const pluginDir = makeDir('cairn-plugin-')
     const dbDir = makeDir('cairn-plugin-db-')
     mkdirSync(join(pluginDir, 'skills'), { recursive: true })
@@ -62,7 +63,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       const service = createPluginBundleService({ storage, isSafeMode: () => safeMode })
 
       // 1. Install executable plugin -> starts untrusted (fail-closed)
-      const { plugin } = service.install({ sourceType: 'local', sourceRef: pluginDir })
+      const { plugin } = await service.install({ sourceType: 'local', sourceRef: pluginDir })
       expect(plugin.id).toBe('acme.dev-kit')
       expect(plugin.trustState).toBe('untrusted')
       expect(plugin.capabilities.hasExecutable).toBe(true)
@@ -116,7 +117,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     }
   })
 
-  it('supports object-form hooks, servers fallback manifests, and trust edge cases', () => {
+  it('supports object-form hooks, servers fallback manifests, and trust edge cases', async () => {
     const pluginDir = makeDir('cairn-plugin-alt-')
     mkdirSync(join(pluginDir, 'nested'), { recursive: true })
     writeFileSync(
@@ -155,7 +156,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
 
     const storage = createMemoryStorage()
     const service = createPluginBundleService({ storage })
-    const { plugin } = service.install({ sourceType: 'local', sourceRef: pluginDir })
+    const { plugin } = await service.install({ sourceType: 'local', sourceRef: pluginDir })
     expect(plugin.trustState).toBe('untrusted')
     service.trust({ pluginId: plugin.id, contentSha256: plugin.contentSha256 })
     service.trust({ pluginId: plugin.id, contentSha256: plugin.contentSha256 })
@@ -172,7 +173,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       JSON.stringify({ schemaVersion: 1, id: 'acme.text-alt', version: '1.0.0', name: 'Text' }),
     )
     const textService = createPluginBundleService({ storage })
-    const { plugin: text } = textService.install({ sourceType: 'local', sourceRef: textDir })
+    const { plugin: text } = await textService.install({ sourceType: 'local', sourceRef: textDir })
     expect(textService.trust({ pluginId: text.id, contentSha256: text.contentSha256 })).toEqual({
       ok: true,
       trustState: 'text_only',
@@ -183,7 +184,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     })
   })
 
-  it('rejects symlinks, invalid manifests, unsupported sources, and handles text-only plugins', () => {
+  it('rejects symlinks, invalid manifests, unsupported sources, and handles text-only plugins', async () => {
     const dir = makeDir('cairn-plugin-sym-')
     const outside = makeDir('cairn-plugin-out-')
     writeFileSync(join(outside, 'secret.txt'), 'nope')
@@ -201,10 +202,10 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     )
     const storage = createMemoryStorage()
     const service = createPluginBundleService({ storage })
-    expect(() => service.install({ sourceType: 'git', sourceRef: 'https://x' })).toThrow(
+    await expect(service.install({ sourceType: 'git', sourceRef: 'https://x' })).rejects.toThrow(
       /plugins\.unsupported_source/,
     )
-    const installed = service.install({ sourceType: 'local', sourceRef: textDir })
+    const installed = await service.install({ sourceType: 'local', sourceRef: textDir })
     expect(installed.plugin.trustState).toBe('text_only')
 
     // Missing directory, missing manifest, invalid JSON, invalid schema
@@ -236,7 +237,7 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     expect(service.activeBundles()).toEqual([])
   })
 
-  it('covers object-map hooks, servers mcp, unparseable json, .git/node_modules skip, limits, and sqlite repo errors', () => {
+  it('covers object-map hooks, servers mcp, unparseable json, .git/node_modules skip, limits, and sqlite repo errors', async () => {
     const dir = makeDir('cairn-plugin-map-')
     mkdirSync(join(dir, '.git'), { recursive: true })
     mkdirSync(join(dir, 'node_modules'), { recursive: true })
@@ -291,8 +292,8 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       storage.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
       const svc = createPluginBundleService({ storage })
       // Re-install same plugin updates existing row
-      svc.install({ sourceType: 'local', sourceRef: dir })
-      svc.install({ sourceType: 'local', sourceRef: dir })
+      await svc.install({ sourceType: 'local', sourceRef: dir })
+      await svc.install({ sourceType: 'local', sourceRef: dir })
       // setEnabledGlobal on existing & missing
       storage.pluginBundles.setEnabledGlobal('acme.map', false)
       storage.pluginBundles.setEnabledGlobal('acme.map', true)
@@ -316,8 +317,8 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     const mem = createMemoryStorage()
     mem.projects.create({ projectId: 'p1', name: 'Repo', path: '/repo' })
     const memSvc = createPluginBundleService({ storage: mem })
-    memSvc.install({ sourceType: 'local', sourceRef: dir })
-    memSvc.install({ sourceType: 'local', sourceRef: dir })
+    await memSvc.install({ sourceType: 'local', sourceRef: dir })
+    await memSvc.install({ sourceType: 'local', sourceRef: dir })
     mem.pluginBundles.setProjectOverride('p1', 'acme.map', false)
     expect(mem.pluginBundles.getProjectOverrides('p1').get('acme.map')).toBe(false)
     expect(() => mem.pluginBundles.setEnabledGlobal('missing', false)).toThrow(/not_found/)
@@ -330,5 +331,32 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     expect(() => mem.pluginBundles.setTrust('no-plugin', 'trusted', 'a'.repeat(64))).toThrow(
       /not_found/,
     )
+  })
+
+  it('resolves the official default catalog URL and can fetch catalog JSON', async () => {
+    let configured: string | undefined
+    const service = createPluginBundleService({
+      storage: createMemoryStorage(),
+      getCatalogUrl: () => configured,
+      setCatalogUrl: (url) => {
+        configured = url
+      },
+      fetchImpl: vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          schemaVersion: 1,
+          updatedAt: '2026-12-22T13:27:31Z',
+          plugins: [],
+        }),
+      })) as unknown as typeof fetch,
+    })
+    expect(service.getCatalogUrl().catalogUrl).toBe(DEFAULT_PLUGIN_CATALOG_URL)
+    expect(service.getCatalogUrl().configuredCatalogUrl).toBeUndefined()
+    configured = 'https://example.com/custom.json'
+    expect(service.getCatalogUrl().catalogUrl).toBe('https://example.com/custom.json')
+    const { catalog } = await service.fetchCatalog({})
+    expect(catalog.schemaVersion).toBe(1)
+    service.setCatalogUrl({ catalogUrl: null })
+    expect(service.getCatalogUrl().catalogUrl).toBe(DEFAULT_PLUGIN_CATALOG_URL)
   })
 })

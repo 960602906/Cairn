@@ -6,6 +6,7 @@ import {
   PluginSourceTypeSchema,
   PluginTrustStateSchema,
 } from '../../plugin-bundle.js'
+import { PluginCatalogEntrySchema, PluginCatalogSchema } from '../../plugin-catalog.js'
 
 export const pluginsRequests = {
   'plugins.list': {
@@ -61,6 +62,40 @@ export const pluginsRequests = {
     }),
     result: z.object({
       ok: z.literal(true),
+    }),
+  },
+  'plugins.getCatalogUrl': {
+    params: z.object({}),
+    result: z.object({
+      /** 实际用于拉取目录的有效 URL（未自定义时为官方默认目录）。 */
+      catalogUrl: z.string().url().max(1_000),
+      configuredCatalogUrl: z.string().url().max(1_000).optional(),
+    }),
+  },
+  'plugins.setCatalogUrl': {
+    params: z.object({
+      catalogUrl: z.string().max(1_000).nullable(),
+    }),
+    result: z.object({
+      ok: z.literal(true),
+      catalogUrl: z.string().url().max(1_000),
+      configuredCatalogUrl: z.string().url().max(1_000).optional(),
+    }),
+  },
+  'plugins.fetchCatalog': {
+    params: z.object({
+      catalogUrl: z.string().min(1).max(1_000).optional(),
+    }),
+    result: z.object({
+      catalog: PluginCatalogSchema,
+    }),
+  },
+  'plugins.installCatalogEntry': {
+    params: z.object({
+      entry: PluginCatalogEntrySchema,
+    }),
+    result: z.object({
+      plugin: PluginBundleSummarySchema,
     }),
   },
 }

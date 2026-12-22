@@ -30,6 +30,7 @@ import {
   type ToolCategory,
 } from '@cairn/protocol'
 import type { McpEnvRef, McpServerRecord, Storage } from '@cairn/storage'
+import { createPluginMcpBridge, type PluginMcpBridge } from './plugin-mcp-bridge.js'
 
 export const McpServiceErrorCode = {
   NotFound: 'mcp.not_found',
@@ -59,6 +60,7 @@ export interface McpServiceOptions {
    */
   readonly onToolsChanged?: () => void
   readonly onError?: (error: unknown) => void
+  readonly pluginMcp?: PluginMcpBridge
 }
 
 export interface McpCommands {
@@ -80,6 +82,8 @@ export interface McpCommands {
 }
 
 export interface McpService extends McpCommands {
+  /** 创建并绑定插件包 MCP 桥接（M16-01）。 */
+  attachPluginMcpBridge(): PluginMcpBridge
   /** 连接所有已启用的服务（应用启动时调用一次）。 */
   initialize(): Promise<void>
   /** 系统唤醒后重连断开或报错的服务（已连接/连接中的跳过）。 */
@@ -140,6 +144,7 @@ function uniqueToolName(server: string, tool: string, used: Set<string>): string
 export function createMcpService(options: McpServiceOptions): McpService {
   const { storage, credentials } = options
   const createId = options.createId ?? randomUUID
+  let pluginMcpBridge = options.pluginMcp
   const manager =
     options.manager ??
     new McpManager({
@@ -339,6 +344,15 @@ export function createMcpService(options: McpServiceOptions): McpService {
   }
 
   return {
+    attachPluginMcpBridge() {
+      if (pluginMcpBridge) return pluginMcpBridge
+      pluginMcpBridge = createPluginMcpBridge({
+        manager,
+        onToolsChanged: () => options.onToolsChanged?.(),
+      })
+      return pluginMcpBridge
+    },
+
     async initialize() {
       for (const record of storage.mcpServers.list()) {
         if (!record.enabled) continue
@@ -460,7 +474,8 @@ export function createMcpService(options: McpServiceOptions): McpService {
           })
         }
       }
-      return result
+      const plugin = pluginMcpBridge?.exposures() ?? []
+      return [...result, ...plugin]
     },
 
     permissionRules() {
@@ -485,6 +500,9 @@ export function createMcpService(options: McpServiceOptions): McpService {
 
     async call(serverId, toolName, input, maxOutputTokens = 4_000) {
       try {
+        if (pluginMcpBridge?.owns(serverId)) {
+          return pluginMcpBridge.call(serverId, toolName, input, maxOutputTokens)
+        }
         const result = await manager.call(serverId, toolName, input)
         const maxChars = Math.max(1_000, maxOutputTokens * 4)
         const text =

@@ -337,6 +337,10 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     sessionBrief: (sessionId) =>
       latestBrief(events.readTypes(sessionId, [EventTypes.SESSION_BRIEF_UPDATED]))?.content,
     loadSkills: (sessionId, agent) => agents.skillsFor(agent, sessionId),
+    loadScopedRules: (sessionId) => {
+      const session = storage.sessions.get(sessionId)
+      return deps.pluginScopedRules?.(session?.projectId)
+    },
     resolveMcpTools: (_sessionId, agent) => agents.mcpToolsFor(agent),
     resolveMcpToolLoading: () => {
       const current = settings.get()

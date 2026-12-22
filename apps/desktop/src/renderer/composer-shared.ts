@@ -33,7 +33,7 @@ import {
 import type { SessionPanel } from './SessionPanels.js'
 import type { SettingsSection } from './settings/SettingsPage.js'
 
-export type ComposerCommandSource = 'builtin' | 'project' | 'global' | 'skill'
+export type ComposerCommandSource = 'builtin' | 'project' | 'global' | 'skill' | 'plugin'
 
 export interface AvailableComposerCommand {
   readonly id: string

@@ -39,7 +39,7 @@ export const BUILTIN_SLASH_COMMAND_NAMES = [
 ] as const
 
 /** 自定义命令来源；内置与技能由渲染层合并。 */
-export const SlashCommandSource = z.enum(['project', 'global'])
+export const SlashCommandSource = z.enum(['project', 'global', 'plugin'])
 export type SlashCommandSource = z.infer<typeof SlashCommandSource>
 
 export const SlashCommandSummary = z.object({

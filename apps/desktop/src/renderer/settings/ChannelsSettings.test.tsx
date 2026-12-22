@@ -13,22 +13,31 @@ afterEach(() => {
 })
 
 describe('ChannelsSettings (ADR-0073, M16-02)', () => {
-  it('adds, tests, lists deliveries, and removes a webhook channel', async () => {
+  it('adds, tests, lists deliveries, toggles remote pause, and removes a webhook channel', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => 'ch-1' })
     let channels: ChannelConfig[] = []
     let deliveries: ChannelDeliveryLog[] = []
+    let remotePaused = false
 
     const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
       if (method === 'channels.list') {
         return { safeMode: false, channels, recentDeliveries: deliveries }
       }
+      if (method === 'channels.remoteStatus') {
+        return { paused: remotePaused, activeTokens: remotePaused ? 0 : 1 }
+      }
+      if (method === 'channels.setRemotePaused') {
+        remotePaused = Boolean(params['paused'])
+        return { paused: remotePaused, activeTokens: 0 }
+      }
       if (method === 'channels.upsert') {
         const ch: ChannelConfig = {
-          channelId: 'ch-1',
-          type: 'webhook',
+          channelId: String(params['channelId'] ?? 'ch-1'),
+          type: (params['type'] as ChannelConfig['type']) ?? 'webhook',
           name: String(params['name']),
-          enabled: true,
-          events: ['approval.requested'],
-          endpointUrl: String(params['endpointUrl']),
+          enabled: Boolean(params['enabled']),
+          events: (params['events'] as ChannelConfig['events']) ?? ['approval.requested'],
+          endpointUrl: String(params['endpointUrl'] ?? ''),
           createdAt: 1,
           updatedAt: 1,
         }
@@ -74,6 +83,11 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
       expect(screen.getByTestId('channel-row-ch-1')).toBeTruthy()
     })
 
+    fireEvent.click(screen.getByRole('button', { name: '暂停远程控制' }))
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith('channels.setRemotePaused', { paused: true })
+    })
+
     fireEvent.click(screen.getByRole('button', { name: '测试发送' }))
     await waitFor(() => {
       expect(screen.getByText('成功')).toBeTruthy()
@@ -86,36 +100,45 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
   })
 
   it('shows safeMode banner, failed deliveries, and handles load/upsert/test errors', async () => {
-    const request = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('load fail'))
-      .mockResolvedValueOnce({
-        safeMode: true,
-        channels: [
-          {
-            channelId: 'ch-2',
-            type: 'webhook',
-            name: 'Fail Hook',
-            enabled: false,
-            events: ['approval.requested'],
-            endpointUrl: 'https://hooks.example.com/fail',
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-        recentDeliveries: [
-          {
-            deliveryId: 'd-fail',
-            channelId: 'ch-2',
-            eventType: 'run.failed',
-            ok: false,
-            statusCode: 500,
-            error: 'HTTP 500',
-            deliveredAt: 2,
-          },
-        ],
-      })
-      .mockRejectedValueOnce(new Error('upsert fail'))
+    vi.stubGlobal('crypto', { randomUUID: () => 'ch-new' })
+    let loadCalls = 0
+    const request = vi.fn(async (method: string) => {
+      if (method === 'channels.remoteStatus') {
+        return { paused: false, activeTokens: 0 }
+      }
+      if (method === 'channels.list') {
+        loadCalls += 1
+        if (loadCalls === 1) throw new Error('load fail')
+        return {
+          safeMode: true,
+          channels: [
+            {
+              channelId: 'ch-2',
+              type: 'webhook',
+              name: 'Fail Hook',
+              enabled: false,
+              events: ['approval.requested'],
+              endpointUrl: 'https://hooks.example.com/fail',
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          recentDeliveries: [
+            {
+              deliveryId: 'd-fail',
+              channelId: 'ch-2',
+              eventType: 'run.failed',
+              ok: false,
+              statusCode: 500,
+              error: 'HTTP 500',
+              deliveredAt: 2,
+            },
+          ],
+        }
+      }
+      if (method === 'channels.upsert') throw new Error('upsert fail')
+      return {}
+    })
 
     const { rerender } = render(
       <I18nextProvider i18n={createI18n('zh-CN')}>
@@ -128,7 +151,14 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
 
     rerender(
       <I18nextProvider i18n={createI18n('zh-CN')}>
-        <ChannelsSettings api={{ request: vi.fn((...a) => request(...a)) } as unknown as MainApi} />
+        <ChannelsSettings
+          api={
+            {
+              request: (method: string, params?: Record<string, unknown>) =>
+                request(method, params ?? {}),
+            } as unknown as MainApi
+          }
+        />
       </I18nextProvider>,
     )
     await waitFor(() => {

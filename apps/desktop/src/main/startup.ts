@@ -16,7 +16,7 @@ import { resolveBuiltinSkillsDir } from './builtin-skills.js'
 import { configureElectronRuntime } from './electron-runtime.js'
 import { createQuitGuard } from './quit-guard.js'
 import { createStartupWindow } from './startup-window.js'
-import { createStartupGateway } from './startup-gateway.js'
+import { installProductionGateway } from './startup-assemble-gateway.js'
 import { createStartupPaths } from './startup-paths.js'
 import { createStartupLogging } from './startup-logging.js'
 import {
@@ -32,6 +32,10 @@ import {
 import { createStartupSmoke } from './startup-smoke.js'
 import { createStartupSupervisor } from './startup-supervisor.js'
 import { createStartupHookWiring } from './startup-hook-wiring.js'
+import { createPluginRuntimeForStartup, createPluginRuntimeRefs } from './startup-plugin-wiring.js'
+import { createStartupProjects, pickProjectDirectory } from './startup-projects.js'
+import { createStartupSessionManager } from './startup-session-manager.js'
+import { chainScheduleRunFinished } from './startup-channel-wiring.js'
 import { createWindowStateService } from './services/window-state.js'
 import { followThemeSetting, registerWindowControls } from './window-chrome-main.js'
 import { hardenWebContents, restrictPermissions, type WebContentsLike } from './security.js'
@@ -46,7 +50,10 @@ import { isFolderCwd, sameCommandCwd } from './services/command-cwd.js'
 import { createCheckpointService } from './services/checkpoint-service.js'
 import { checkpointLocation } from './services/checkpoint-location.js'
 import { createLocalKeyStore } from './services/credential-store.js'
-import { createScheduleService, type ScheduleService } from './services/schedule-service.js'
+import {
+  createScheduleService,
+  type ScheduleService,
+} from './services/schedule-service.js'
 import { createSessionEventService } from './services/event-service.js'
 import { createStartupMessages } from './startup-messages.js'
 import { createInspectService } from './services/inspect-service.js'
@@ -57,22 +64,12 @@ import { createSkillService } from './services/skill-service.js'
 import { createHubService } from './services/hub-service.js'
 import { createMcpService } from './services/mcp-service.js'
 import { createStartupAgents, resolveSessionAgentWithProject } from './startup-agents.js'
-import { createProjectService } from './services/project-service.js'
-import { cloneGitRepository } from './services/git-clone.js'
-import {
-  checkoutGitBranch,
-  createGitBranch,
-  pullGitBranch,
-  pushGitBranch,
-  readGitInfo,
-} from './services/git-info.js'
 import { createGitLogService } from './services/git-log-service.js'
 import { createFileService } from './services/file-service.js'
 import { ripgrepFileLister } from './services/mention-service.js'
 import { createApprovalService } from './services/approval-service.js'
 import { createQuestionService } from './services/question-service.js'
 import { createPermissionService } from './services/permission-service.js'
-import { createSessionManager } from './services/session-manager.js'
 import { createSessionWorktreeWiring } from './services/session-worktree.js'
 import { createTeamService } from './services/team-service.js'
 import { createBriefService } from './services/brief-service.js'
@@ -90,7 +87,6 @@ import { gitRuntimeInfo } from './services/git-locator.js'
 import { isTracing, mark } from './startup-trace.js'
 import { logRuntimeSnapshot } from './runtime-metrics.js'
 import { collectDiagnosticsStorageStats } from './app-diagnostics.js'
-import { createStartupDiagnostics } from './startup-diagnostics.js'
 import { getActiveSafeMode } from './safe-mode.js'
 import {} from './smoke.js'
 
@@ -292,8 +288,10 @@ const activity = createActivityService({
   secrets: () => credentials.knownSecrets(),
   onError: reportError,
 })
+const pluginRuntimeRefs = createPluginRuntimeRefs()
 /** 技能（M3-07）：内置示例、用户安装目录，以及项目开关打开后的项目内技能。 */
 const skills = createSkillService({
+  pluginBundles: pluginRuntimeRefs.pluginBundles,
   storage,
   builtinDir: resolveBuiltinSkillsDir({
     packaged: app.isPackaged,
@@ -344,6 +342,7 @@ const { agents } = createStartupAgents({
   mcp,
   models: { has: (model) => settings.hasModel(model) },
   safeMode: safeModeStatus.enabled,
+  pluginBundles: pluginRuntimeRefs.pluginBundles,
 })
 /**
  * 记忆写入（M7-03）：`remember` 工具经宿主转交到这里，按 Agent 定义提议或直接生效。
@@ -396,7 +395,7 @@ const scheduleRef: {
 const scheduleChatRef: { api?: ScheduleService } = {}
 /** 宿主里的 Agent 管理工具完成后通知界面刷新；网关在宿主之后创建。 */
 const agentsChangedRef: { notify?: () => void } = {}
-const { hookAdmin, hookSettings, bindRefreshHooks } = createStartupHookWiring({
+const { hookAdmin, hookSettings, bindRefreshHooks, bindPluginHooks } = createStartupHookWiring({
   pathsRoot: paths.root,
   storage,
   revealPath: (target) => shell.showItemInFolder(target),
@@ -434,13 +433,16 @@ const { supervisor, hooks, warmHost, disposeHost } = createStartupSupervisor({
   storage,
   workspaces,
   ensureSessionWorkspace: worktreeWiring.ensureSessionWorkspace,
+  pluginScopedRules: (projectId: string | undefined) =>
+    projectId === undefined
+      ? undefined
+      : pluginRuntimeRefs.pluginScopedRulesRef.current(projectId),
 })
 
-const sessions = createSessionManager({
+const sessions = createStartupSessionManager({
   storage,
   events,
   supervisor,
-  /** 图片附件（ADR-0052）：发给宿主前把图片内容填进 `ContentPart.data`。 */
   readBlob: (hash) => blobs.get(hash),
   runDefaults: RUN_DEFAULTS,
   resolveAgent: (agent) => agents.definition(agent),
@@ -448,41 +450,15 @@ const sessions = createSessionManager({
     resolveSessionAgentWithProject(sessionId, agent, agents, teams),
   resolveTeam: (teamId) => teams.resolveTeam(teamId),
   resolveTeamAgent: (teamId) => teams.definitionForTeam(teamId),
-  models: { defaultModel: () => settings.get().defaultModel, has: settings.hasModel },
-  isLocked: (sessionId) => changes.isReverting(sessionId) || checkpoints.isRestoring(sessionId),
-  onSessionDeleted: (sessionId) => {
-    goals?.forget(sessionId)
-    artifacts.removeSessionArtifacts(sessionId)
-    terminalService.disposeSession(sessionId)
-    void worktreeWiring.deleteSessionWorkspace(sessionId).catch(reportError)
-  },
-  createIsolatedWorkspace: worktreeWiring.createIsolatedWorkspace,
-  exportPlanSnapshot: (sessionId, content) => artifacts.exportPlanSnapshot(sessionId, content),
-  summarize: (sessionId, transcript) => compaction.summarize(sessionId, transcript),
-  contextBudget: (sessionId) => {
-    const session = storage.sessions.get(sessionId)
-    const model = session?.model ?? settings.get().defaultModel
-    const config = model ? settings.hostModelConfig(model) : undefined
-    return {
-      contextWindow: config?.profile.contextWindow ?? 128_000,
-      maxOutputTokens: config?.profile.maxOutputTokens ?? 4_096,
-      overheadTokens: 0,
-    }
-  },
+  settings,
+  changes,
+  checkpoints,
+  goals,
+  artifacts,
+  terminalService,
+  worktreeWiring,
+  compaction,
   onError: reportError,
-  // 会话导出（回顾能力）：标题按界面语言选择，文件由主进程弹保存对话框写入。
-  transcriptLocale: () => (settings.get().locale === 'en-US' ? 'en-US' : 'zh-CN'),
-  showSaveDialog: async (defaultName) => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.SaveDialogOptions = {
-      defaultPath: join(app.getPath('downloads'), defaultName),
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-    }
-    const result = parent
-      ? await dialog.showSaveDialog(parent, options)
-      : await dialog.showSaveDialog(options)
-    return result.canceled ? undefined : result.filePath
-  },
 })
 bindRefreshHooks((sessionIds) => sessions.refreshHooks(sessionIds))
 sessionMessages.attachAutoHandle(sessions, reportError)
@@ -553,11 +529,26 @@ const projectGit = createGitRunner({
   ...(gitOptions.gitBinary === undefined ? {} : { binary: gitOptions.gitBinary }),
   env: cloneGitEnvironment(),
 })
-const projects = createProjectService({
+const pluginWiring = createPluginRuntimeForStartup({
+  refs: pluginRuntimeRefs,
+  storage,
+  pathsRoot: paths.root,
+  isSafeMode: () => safeModeStatus.enabled,
+  getCatalogUrl: () => settings.get().pluginCatalogUrl,
+  setCatalogUrl: (url) => {
+    settings.update({ pluginCatalogUrl: url ?? null })
+  },
+  ...(gitLocation.available ? { git: projectGit } : {}),
+  mcp,
+  refreshIdleHosts: () => refreshIdleHosts(),
+  bindPluginHooks,
+  onError: reportError,
+})
+const projects = createStartupProjects({
   storage,
   defaultProjectPath: paths.defaultProject,
+  projectGit,
   onError: reportError,
-  // 项目从列表移除后不再可见：暂停其目标并停止运行中的会话，避免后台继续续轮（ADR-0047）。
   onProjectRemoved: (projectId) => {
     sessions.stopProjectSessions(projectId)
     terminalService.disposeProject(projectId)
@@ -566,20 +557,12 @@ const projects = createProjectService({
       scheduleRef.service?.disableTasksForProject(project.path)
     }
   },
-  pickDirectory: async () => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const options: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
-    const result = parent
-      ? await dialog.showOpenDialog(parent, options)
-      : await dialog.showOpenDialog(options)
-    return result.canceled ? undefined : result.filePaths[0]
-  },
-  cloneRepository: (input) => cloneGitRepository(projectGit, input),
-  readGitInfo: (path) => readGitInfo(projectGit, path),
-  checkoutGitBranch: (path, branch) => checkoutGitBranch(projectGit, path, branch),
-  createGitBranch: (path, branch) => createGitBranch(projectGit, path, branch),
-  pullGitBranch: (path) => pullGitBranch(projectGit, path),
-  pushGitBranch: (path) => pushGitBranch(projectGit, path),
+  showOpenDirectory: () =>
+    pickProjectDirectory(
+      BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
+      (parent, options) => dialog.showOpenDialog(parent, options),
+      (options) => dialog.showOpenDialog(options),
+    ),
 })
 projects.ensureDefault()
 const gitLog = createGitLogService({
@@ -594,6 +577,8 @@ const files = createFileService({
 })
 /** 定时任务通知点击后打开生成的会话；网关创建后再填入（ADR-0053）。 */
 const scheduleNotifierRef: { openSession?: (sessionId: string) => void } = {}
+const scheduleChannelFinishedRef: Parameters<typeof installProductionGateway>[0]['scheduleChannelFinishedRef'] =
+  {}
 const openActivitySessionWhenReadyRef: {
   current?: (open: () => void) => void
 } = {}
@@ -604,79 +589,95 @@ const schedule = createScheduleService({
   sessions,
   events,
   onError: reportError,
-  onRunFinished: createScheduleRunFinishedNotifier({
-    settings,
-    reportError,
-    openActivitySessionWhenReady: () => openActivitySessionWhenReadyRef.current!,
-    scheduleNotifierRef,
-  }),
+  onRunFinished: chainScheduleRunFinished(
+    createScheduleRunFinishedNotifier({
+      settings,
+      reportError,
+      openActivitySessionWhenReady: () => openActivitySessionWhenReadyRef.current!,
+      scheduleNotifierRef,
+    }),
+    (run, task) => scheduleChannelFinishedRef.notify?.(run, task),
+  ),
 })
 scheduleRef.service = schedule
 scheduleChatRef.api = schedule
 
-const diagnostics = createStartupDiagnostics({
-  app,
-  hardwareAccelerationSetting: () => settings.get().hardwareAcceleration,
-  appInfo,
-  getSettings: () => settings.get(),
-  getSandboxStatus: () => sandbox.diagnostics(),
-  listMcpServers: () => mcp.list({}),
-  storageStats: () => collectDiagnosticsStorageStats(storage, paths),
-  logsDir: paths.logs,
-  knownSecrets: () => knownSecrets(),
-  safeMode: () => safeMode.status(),
-  getUpdateStatus: () => updates.status(),
+const startupWindowRef: { reloadPrimaryWindow?: () => void } = {}
+const { gateway, channelWiring } = installProductionGateway({
+  paths,
+  scheduleChannelFinishedRef,
+  scheduleNotifierRef,
+  diagnosticsInput: {
+    app,
+    hardwareAccelerationSetting: () => settings.get().hardwareAcceleration,
+    appInfo,
+    getSettings: () => settings.get(),
+    getSandboxStatus: () => sandbox.diagnostics(),
+    listMcpServers: () => mcp.list({}),
+    storageStats: () => collectDiagnosticsStorageStats(storage, paths),
+    logsDir: paths.logs,
+    knownSecrets: () => knownSecrets(),
+    safeMode: () => safeMode.status(),
+    getUpdateStatus: () => updates.status(),
+  },
+  gatewayDeps: {
+    onFallbackAction: (action: 'retry' | 'openLogs' | 'openData') =>
+      action === 'retry' ? startupWindowRef.reloadPrimaryWindow?.() : undefined,
+    getSafeMode: () => safeMode.status(),
+    onExitSafeMode: () => exitSafeModeAndRelaunch(safeMode),
+    activity,
+    agents,
+    appInfo,
+    approvals,
+    artifacts,
+    attachments,
+    changeSets,
+    changes,
+    checkpoints,
+    commandService,
+    credentials,
+    events,
+    worktreeWiring,
+    files,
+    gitLog,
+    hooks,
+    hookSettings,
+    hub,
+    inspect,
+    mcp,
+    mcpStatusListeners,
+    memories: gatewayMemories,
+    messages: sessionMessages.service,
+    permissions,
+    projects,
+    providerIcons,
+    providerService,
+    questions,
+    reportError,
+    ripgrepPath,
+    sandbox,
+    schedule,
+    sessions,
+    settings,
+    skills,
+    storage,
+    teams,
+    terminalService,
+    updates,
+    paths,
+    pluginGit: gitLocation.available ? projectGit : undefined,
+    pluginBundles: pluginWiring.pluginBundles,
+    refreshPluginRuntime: () => pluginWiring.refreshPluginRuntime(),
+  },
+  wiring: {
+    storage,
+    events,
+    approvals,
+    credentials,
+    isSafeMode: () => safeModeStatus.enabled,
+    reportError,
+  },
 })
-
-const gateway = createStartupGateway({
-  onFallbackAction: (action: 'retry' | 'openLogs' | 'openData') =>
-    action === 'retry'
-      ? startupWindow.reloadPrimaryWindow()
-      : void shell.openPath(action === 'openLogs' ? paths.logs : paths.root),
-  getSafeMode: () => safeMode.status(),
-  onExitSafeMode: () => exitSafeModeAndRelaunch(safeMode),
-  activity,
-  agents,
-  appInfo,
-  approvals,
-  artifacts,
-  attachments,
-  changeSets,
-  changes,
-  checkpoints,
-  commandService,
-  credentials,
-  diagnostics,
-  events,
-  worktreeWiring,
-  files,
-  gitLog,
-  hooks,
-  hookSettings,
-  hub,
-  inspect,
-  mcp,
-  mcpStatusListeners,
-  memories: gatewayMemories,
-  messages: sessionMessages.service,
-  permissions,
-  projects,
-  providerIcons,
-  providerService,
-  questions,
-  reportError,
-  ripgrepPath,
-  sandbox,
-  schedule,
-  sessions,
-  settings,
-  skills,
-  storage,
-  teams,
-  terminalService,
-  updates,
-})
-scheduleNotifierRef.openSession = (sessionId) => gateway.openActivitySession(sessionId)
 agentsChangedRef.notify = () => gateway.agentsChanged()
 // 对所有 WebContents（含将来的子窗口、DevTools 之外的页面）拦截导航、新窗口与 <webview>
 app.on('web-contents-created', (_event, contents) => {
@@ -704,6 +705,7 @@ const startupWindow = createStartupWindow({
 })
 const { focusPrimaryWindow, createWindow, markRendererReady, openActivitySessionWhenReady } =
   startupWindow
+startupWindowRef.reloadPrimaryWindow = startupWindow.reloadPrimaryWindow
 openActivitySessionWhenReadyRef.current = openActivitySessionWhenReady
 export { focusPrimaryWindow }
 const notifiers = createStartupNotifications({
@@ -718,6 +720,7 @@ const notifiers = createStartupNotifications({
   storage,
 })
 registerBeforeQuit({
+  channelWiring,
   activityNotifier: notifiers,
   artifacts,
   briefs,
@@ -773,6 +776,7 @@ void app.whenReady().then(() => {
   })
   completeStartup({
     createWindow,
+    channelWiring,
     goals,
     mcp,
     onStableRun: () => safeMode.clearHistory(),
