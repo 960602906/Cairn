@@ -56,3 +56,19 @@ export const ChannelNotificationPayloadSchema = z.object({
   ts: Timestamp,
 })
 export type ChannelNotificationPayload = z.infer<typeof ChannelNotificationPayloadSchema>
+
+/** 远程 IM 控制允许的动作天花板（ADR-0073，M16-03）：严禁生成永久规则或远程信任项目。 */
+export const RemoteActionKindSchema = z.enum([
+  'approve_once',
+  'deny',
+  'pause_goal',
+  'abort_run',
+  'nudge',
+])
+export type RemoteActionKind = z.infer<typeof RemoteActionKindSchema>
+
+export const RemoteControlStatusSchema = z.object({
+  paused: z.boolean(),
+  activeTokens: z.number().int().nonnegative(),
+})
+export type RemoteControlStatus = z.infer<typeof RemoteControlStatusSchema>

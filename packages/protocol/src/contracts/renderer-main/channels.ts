@@ -5,6 +5,7 @@ import {
   ChannelDeliveryLogSchema,
   ChannelEventTypeSchema,
   ChannelTypeSchema,
+  RemoteControlStatusSchema,
 } from '../../channels.js'
 
 export const channelsRequests = {
@@ -47,5 +48,15 @@ export const channelsRequests = {
     result: z.object({
       delivery: ChannelDeliveryLogSchema,
     }),
+  },
+  'channels.remoteStatus': {
+    params: z.object({}),
+    result: RemoteControlStatusSchema,
+  },
+  'channels.setRemotePaused': {
+    params: z.object({
+      paused: z.boolean(),
+    }),
+    result: RemoteControlStatusSchema,
   },
 }
