@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   managedPluginCacheEntryDir,
   migratePluginCacheDir,
+  parsePluginGitSourceRef,
   pluginCacheDirName,
+  pluginGitSourceRefOf,
   removePluginCacheDir,
 } from './plugin-git-install.js'
 
@@ -42,6 +44,21 @@ describe('plugin-git-install cache cleanup', () => {
     expect(entry).toBe(join(cacheRoot, pluginCacheDirName(hashId)))
     removePluginCacheDir(cacheRoot, installPath)
     expect(existsSync(entry!)).toBe(false)
+  })
+
+  it('returns undefined for paths outside the cache root', () => {
+    const cacheRoot = root()
+    expect(managedPluginCacheEntryDir(cacheRoot, '/tmp/outside')).toBeUndefined()
+    expect(managedPluginCacheEntryDir(cacheRoot, cacheRoot)).toBeUndefined()
+  })
+
+  it('no-ops migrate and remove when paths are missing', () => {
+    const cacheRoot = root()
+    migratePluginCacheDir(cacheRoot, 'same', 'same')
+    migratePluginCacheDir(cacheRoot, 'missing', 'other')
+    removePluginCacheDir(cacheRoot, '/outside')
+    expect(parsePluginGitSourceRef('https://x.git#ref').ref).toBe('ref')
+    expect(pluginGitSourceRefOf({ repoUrl: 'https://x.git', ref: 'main' })).toContain('main')
   })
 
   it('migrates cache directory from checkout id to manifest id', () => {

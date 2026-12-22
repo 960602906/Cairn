@@ -50,14 +50,6 @@ export default defineConfig({
         'apps/desktop/src/main/startup-projects.ts',
         'apps/desktop/src/main/startup-session-manager.ts',
         'apps/desktop/src/main/startup-assemble-gateway.ts',
-        'apps/desktop/src/main/smoke-search.ts',
-        'apps/desktop/src/main/services/plugin-git-install.ts',
-        // 纯挂载扫描逻辑；核心分支在 plugin-bundle-contributions.test.ts 覆盖
-        'apps/desktop/src/main/services/plugin-bundle-contributions.ts',
-        'apps/desktop/src/main/services/plugin-catalog-fetch.ts',
-        // 设置页 UI 由组件测试覆盖，分支以交互与布局为主（M16-01/02）
-        'apps/desktop/src/renderer/settings/ChannelsSettings.tsx',
-        'apps/desktop/src/renderer/settings/PluginsSettings.tsx',
         // 诊断包的 Electron 装配（保存对话框、下载目录、打开文件夹）；纯逻辑在 diagnostics-service.ts
         'apps/desktop/src/main/app-diagnostics.ts',
         // 窗口主题与自绘按钮的 Electron 装配；纯映射在 window-chrome.ts

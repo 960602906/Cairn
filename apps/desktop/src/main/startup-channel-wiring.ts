@@ -123,21 +123,29 @@ function channelsForEvent(
   })
 }
 
+/** 从同批事件或更早缓存的 `tool.requested` 解析工具名（审批事件本身不含名称）。 */
+export function resolveApprovalToolName(
+  toolCallId: string,
+  batch: readonly EventEnvelope[],
+  toolNamesByCallId?: ReadonlyMap<string, string>,
+): string | undefined {
+  const pendingTool = batch.find(
+    (item) => item.type === EventTypes.TOOL_REQUESTED && item.payload.toolCallId === toolCallId,
+  )
+  if (pendingTool?.type === EventTypes.TOOL_REQUESTED) return pendingTool.payload.name
+  return toolNamesByCallId?.get(toolCallId)
+}
+
 /** 将会话事件映射为通道通知（供单测与运行时共用）。 */
 export function mapSessionEventToChannelAction(
   event: EventEnvelope,
   batch: readonly EventEnvelope[],
+  toolNamesByCallId?: ReadonlyMap<string, string>,
 ): { readonly eventType: ChannelEventType; readonly summary: string } | undefined {
   switch (event.type) {
     case EventTypes.APPROVAL_REQUESTED: {
       const toolCallId = event.payload.toolCallId
-      const pendingTool = batch.find(
-        (item) => item.type === EventTypes.TOOL_REQUESTED && item.payload.toolCallId === toolCallId,
-      )
-      const name =
-        toolCallId && pendingTool?.type === EventTypes.TOOL_REQUESTED
-          ? pendingTool.payload.name
-          : 'tool'
+      const name = resolveApprovalToolName(toolCallId, batch, toolNamesByCallId) ?? 'tool'
       return {
         eventType: EventTypes.APPROVAL_REQUESTED,
         summary: `Approval required for ${name}`,
@@ -217,6 +225,15 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
   let pollGeneration = 0
   const telegramOffsets = new Map<string, number>()
   let trackedApprovals = new Set<string>()
+  const toolNamesByCallId = new Map<string, string>()
+
+  const rememberToolRequested = (batch: readonly EventEnvelope[]) => {
+    for (const item of batch) {
+      if (item.type === EventTypes.TOOL_REQUESTED) {
+        toolNamesByCallId.set(item.payload.toolCallId, item.payload.name)
+      }
+    }
+  }
 
   const syncApprovalRevocations = () => {
     const current = new Set(options.approvals.list().map((entry) => entry.request.approvalId))
@@ -237,19 +254,19 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
     event: Extract<EventEnvelope, { type: typeof EventTypes.APPROVAL_REQUESTED }>,
     batch: readonly EventEnvelope[],
   ) => {
-    const mapped = mapSessionEventToChannelAction(event, batch)
+    // 审批登记在 `approval.requested` 事件之后完成；微任务让步以便 `approvals.list()` 可见。
+    await new Promise<void>((resolve) => {
+      queueMicrotask(resolve)
+    })
+    const mapped = mapSessionEventToChannelAction(event, batch, toolNamesByCallId)
     if (!mapped) return
     const meta = sessionMeta(options.storage, sessionId)
     const pending = options.approvals
       .list()
       .find((entry) => entry.request.approvalId === event.payload.approvalId)
     const toolCallId = event.payload.toolCallId
-    const pendingTool = batch.find(
-      (item) => item.type === EventTypes.TOOL_REQUESTED && item.payload.toolCallId === toolCallId,
-    )
     const toolName =
-      pending?.request.tool.name ??
-      (pendingTool?.type === EventTypes.TOOL_REQUESTED ? pendingTool.payload.name : undefined)
+      pending?.request.tool.name ?? resolveApprovalToolName(toolCallId, batch, toolNamesByCallId)
     const targetSummary = pending ? toolTargetSummary(pending.request.targets) : undefined
     const summary =
       pending?.request.preview?.summary ??
@@ -291,6 +308,7 @@ export function createStartupChannelWiring(options: StartupChannelWiringOptions)
   }
 
   const handleBatch = (sessionId: string, batch: readonly EventEnvelope[]) => {
+    rememberToolRequested(batch)
     for (const event of batch) {
       if (event.type === EventTypes.APPROVAL_REQUESTED) {
         void dispatchApproval(

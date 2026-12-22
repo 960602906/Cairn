@@ -111,7 +111,7 @@
   "section.hooks.title": "Lifecycle Hooks",
   "section.hooks.description": "Run commands before and after tool calls and at the start and end of each turn. View configured hooks here and enable or disable them individually. Open the config file to change commands.",
   "section.plugins.title": "Plugins",
-  "section.plugins.description": "Install declarative plugin bundles from the official catalog or Git. Skills, rules, commands, agents, hooks, and MCP mount read-only from cairn-plugin.json.",
+  "section.plugins.description": "Browse the official catalog in the plugin marketplace and manage installed declarative plugin bundles. Skills, rules, commands, agents, hooks, and MCP mount read-only from cairn-plugin.json.",
   "section.channels.title": "Notifications & remote control",
   "section.channels.description": "Configure outbound channels and remote IM approval while away. Deliveries are redacted; source code and secrets are never sent.",
   "hooks.refresh": "Refresh",

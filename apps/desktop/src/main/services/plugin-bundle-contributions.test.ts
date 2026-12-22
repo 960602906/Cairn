@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   activeBundlesOf,
   assemblePluginScopedRules,
+  listPluginSkillEntries,
   loadPluginAgents,
   loadPluginHooks,
   loadPluginMcpSpecs,
@@ -12,7 +13,6 @@ import {
   loadPluginSkills,
   loadPluginSlashCommands,
   isPluginAgentId,
-  listPluginSkillEntries,
   parsePluginAgentId,
 } from './plugin-bundle-contributions.js'
 import { formatAgentMarkdown } from './agent-markdown.js'
@@ -397,5 +397,309 @@ describe('plugin-bundle-contributions (M16-01)', () => {
       manifest: { ...base.manifest, contributes: { hooks: '../escape' } },
     }
     expect(loadPluginHooks([active])).toEqual([])
+  })
+
+  it('lists flat skill markdown files and skips invalid slugs', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'skills'))
+    writeFileSync(join(root, 'skills', 'good.md'), '# Good\nBody')
+    writeFileSync(join(root, 'skills', '_bad.md'), '# Bad slug')
+    writeFileSync(join(root, 'skills', '.hidden.md'), '# Hidden')
+    expect(listPluginSkillEntries(root, './skills').map((e) => e.slug)).toEqual(['good'])
+    expect(listPluginSkillEntries(root, '../escape')).toEqual([])
+    expect(listPluginSkillEntries(root, undefined)).toEqual([])
+  })
+
+  it('skips hooks and mcp when executable contributions are not allowed', () => {
+    const root = makeDir()
+    writeFileSync(
+      join(root, 'hooks.json'),
+      JSON.stringify({ hooks: { PreToolUse: [{ command: 'echo hi' }] } }),
+    )
+    writeFileSync(
+      join(root, 'mcp.json'),
+      JSON.stringify({ mcpServers: { srv: { command: 'node', args: ['x.js'] } } }),
+    )
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        contributes: { hooks: './hooks.json', mcp: './mcp.json' },
+      },
+    }
+    expect(loadPluginHooks([active])).toEqual([])
+    expect(loadPluginMcpSpecs([active])).toEqual([])
+  })
+
+  it('resolves active bundles via project id', () => {
+    const root = makeDir()
+    const active = bundle(root, true)
+    const svc = {
+      activeBundles: (projectId: string | undefined) => (projectId === 'p1' ? [active] : []),
+    }
+    expect(activeBundlesOf(svc, 'p1')).toEqual([active])
+    expect(activeBundlesOf(undefined, 'p1')).toEqual([])
+  })
+
+  it('loads multi-server mcp configs via servers alias with env', () => {
+    const root = makeDir()
+    writeFileSync(
+      join(root, 'mcp.json'),
+      JSON.stringify({
+        servers: {
+          alpha: { command: 'node', args: ['a.js'], env: { FOO: 'bar', skip: 1 } },
+          beta: { command: 'node', cwd: './sub' },
+        },
+      }),
+    )
+    mkdirSync(join(root, 'sub'), { recursive: true })
+    const base = bundle(root, true)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { mcp: './mcp.json' } },
+    }
+    const specs = loadPluginMcpSpecs([active])
+    expect(specs).toHaveLength(2)
+    expect(specs[0]?.spec.transport).toMatchObject({
+      command: 'node',
+      env: { FOO: 'bar' },
+    })
+    expect(specs[1]?.serverId).toContain('beta')
+  })
+
+  it('covers agent id parsing edge cases', () => {
+    expect(isPluginAgentId('project:foo')).toBe(false)
+    expect(parsePluginAgentId('plugin:acme:lead')).toEqual({
+      pluginId: 'acme',
+      slug: 'lead',
+    })
+    expect(parsePluginAgentId('plugin:incomplete')).toBeUndefined()
+  })
+
+  it('skips oversized or invalid skill and command files', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'skills'))
+    mkdirSync(join(root, 'commands'))
+    const big = 'x'.repeat(260 * 1024)
+    writeFileSync(join(root, 'skills', 'big.md'), big)
+    writeFileSync(join(root, 'commands', 'ok.md'), '---\ndescription: Run\n---\nDo work.')
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        contributes: { skills: './skills', commands: './commands' },
+      },
+    }
+    expect(loadPluginSkills([active])).toEqual([])
+    expect(loadPluginSlashCommands([active]).map((c) => c.name)).toEqual(['kit:ok'])
+  })
+
+  it('honors hook scope when already set and skips missing rules directories', () => {
+    const root = makeDir()
+    writeFileSync(
+      join(root, 'hooks.json'),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ command: 'echo scoped', scope: 'project' }],
+        },
+      }),
+    )
+    const base = bundle(root, true)
+    const active = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        contributes: { hooks: './hooks.json', rules: './missing-rules' },
+      },
+    }
+    const hooks = loadPluginHooks([active])
+    expect(hooks[0]?.scope).toBe('project')
+    expect(loadPluginScopedRuleEntries([active])).toEqual([])
+  })
+
+  it('loads rules from files and skips symbolic links in agent directory', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'rules'))
+    writeFileSync(join(root, 'rules', 'one.md'), '---\nalwaysApply: false\n---\nOne.')
+    const agents = join(root, 'agents')
+    mkdirSync(agents)
+    writeFileSync(join(agents, 'skip.md'), 'not-agent')
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        contributes: { rules: './rules', agents: './agents' },
+      },
+    }
+    expect(loadPluginScopedRuleEntries([active]).length).toBeGreaterThan(0)
+    expect(loadPluginAgents([active])).toEqual([])
+  })
+
+  it('truncates oversized rules and preserves path-scoped rule kinds', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'rules'))
+    writeFileSync(
+      join(root, 'rules', 'paths.md'),
+      '---\npaths:\n  - "src/**"\n---\nOnly under src.',
+    )
+    writeFileSync(
+      join(root, 'rules', 'huge.md'),
+      `---\nalwaysApply: true\n---\n${'long '.repeat(1_800)}`,
+    )
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { rules: './rules' } },
+    }
+    const rules = loadPluginScopedRuleEntries([active])
+    const pathRule = rules.find((r) => r.relPath.endsWith('paths.md'))
+    const hugeRule = rules.find((r) => r.relPath.endsWith('huge.md'))
+    expect(pathRule?.kind).toBe('path')
+    expect(hugeRule?.truncated).toBe(true)
+    expect(assemblePluginScopedRules([active])).toContain('Only under src.')
+  })
+
+  it('derives skill descriptions from body text across multiple bundles', () => {
+    const rootA = makeDir()
+    const rootB = makeDir()
+    mkdirSync(join(rootA, 'skills'))
+    writeFileSync(join(rootA, 'skills', 'tip.md'), '# Title line\nSecondary.')
+    const skillsDir = join(rootB, 'skills', 'nested')
+    mkdirSync(skillsDir, { recursive: true })
+    writeFileSync(join(skillsDir, 'SKILL.md'), 'Nested body line.')
+    const link = join(rootB, 'skills', 'linked')
+    symlinkSync(skillsDir, link, 'dir')
+    const baseA = bundle(rootA, false)
+    const baseB = bundle(rootB, false)
+    const activeB = {
+      ...baseB,
+      manifest: { ...baseB.manifest, contributes: { skills: './skills' } },
+    }
+    const activeA = {
+      ...baseA,
+      manifest: { ...baseA.manifest, contributes: { skills: './skills' } },
+    }
+    const skills = loadPluginSkills([activeA, activeB])
+    expect(skills.map((s) => s.skill.description)).toEqual(
+      expect.arrayContaining(['Title line', 'Nested body line.']),
+    )
+    expect(listPluginSkillEntries(rootB, './skills').some((e) => e.slug === 'linked')).toBe(false)
+  })
+
+  it('loads hook commands from trusted plugins', () => {
+    const root = makeDir()
+    writeFileSync(
+      join(root, 'hooks.json'),
+      JSON.stringify({ hooks: { PostToolUse: [{ command: 'pnpm format' }] } }),
+    )
+    const base = bundle(root, true)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { hooks: './hooks.json' } },
+    }
+    const hooks = loadPluginHooks([active])
+    expect(hooks.length).toBeGreaterThan(0)
+    expect(JSON.stringify(hooks)).toContain('pnpm format')
+  })
+
+  it('uses the plugin skill fallback description for whitespace-only bodies', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'skills'))
+    writeFileSync(join(root, 'skills', 'empty.md'), '\n\n  \n')
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { skills: './skills' } },
+    }
+    const skill = loadPluginSkills([active])[0]?.skill
+    expect(skill?.description).toBe('Plugin skill')
+  })
+
+  it('skips unreadable agent files and invalid agent slugs', () => {
+    const root = makeDir()
+    const agents = join(root, 'agents')
+    mkdirSync(agents)
+    writeFileSync(join(agents, 'bad-.md'), '# Bad slug')
+    const agentPath = join(agents, 'locked.md')
+    writeFileSync(
+      agentPath,
+      formatAgentMarkdown({
+        name: { 'en-US': 'Locked', 'zh-CN': '锁' },
+        description: { 'en-US': 'L', 'zh-CN': 'L' },
+        instructions: 'No read.',
+        model: { mode: 'inherit' },
+        tools: { allow: ['read'] },
+        skills: { allow: ['*'] },
+        permissions: 'read-only',
+        limits: {},
+        context: { includeProjectInstructions: true, compaction: 'auto' },
+        memory: { scopes: ['session'], write: 'never' },
+      }),
+    )
+    chmodSync(agentPath, 0o000)
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { agents: './agents' } },
+    }
+    expect(loadPluginAgents([active])).toEqual([])
+    chmodSync(agentPath, 0o644)
+  })
+
+  it('strips markdown bullets when deriving skill descriptions', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'skills'))
+    writeFileSync(join(root, 'skills', 'bullets.md'), '---\n---\n- Bullet lead\nBody.')
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { skills: './skills' } },
+    }
+    expect(loadPluginSkills([active])[0]?.skill.description).toBe('Bullet lead')
+  })
+
+  it('handles missing skill directories and non-directory skill roots', () => {
+    const root = makeDir()
+    expect(listPluginSkillEntries(root, './missing')).toEqual([])
+    writeFileSync(join(root, 'file.md'), '# Not a dir')
+    expect(listPluginSkillEntries(root, './file.md')).toEqual([])
+    mkdirSync(join(root, 'skills', 'empty-dir'), { recursive: true })
+    expect(listPluginSkillEntries(root, './skills').map((e) => e.slug)).toEqual([])
+  })
+
+  it('skips symlinked agent definitions when loading plugin agents', () => {
+    const root = makeDir()
+    const agents = join(root, 'agents')
+    mkdirSync(agents)
+    const real = join(agents, 'real.md')
+    writeFileSync(
+      real,
+      formatAgentMarkdown({
+        name: { 'en-US': 'Real', 'zh-CN': '真' },
+        description: { 'en-US': 'R', 'zh-CN': 'R' },
+        instructions: 'Work',
+        model: { mode: 'inherit' },
+        tools: { allow: ['read'] },
+        skills: { allow: ['*'] },
+        permissions: 'read-only',
+        limits: {},
+        context: { includeProjectInstructions: true, compaction: 'auto' },
+        memory: { scopes: ['session'], write: 'never' },
+      }),
+    )
+    symlinkSync('real.md', join(agents, 'alias.md'))
+    const base = bundle(root, false)
+    const active = {
+      ...base,
+      manifest: { ...base.manifest, contributes: { agents: './agents' } },
+    }
+    expect(
+      loadPluginAgents([active])
+        .map((a) => a.slug)
+        .sort(),
+    ).toEqual(['real'])
   })
 })

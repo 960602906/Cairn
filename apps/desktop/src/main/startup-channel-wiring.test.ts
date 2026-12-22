@@ -7,6 +7,7 @@ import {
   filterTelegramPrivateUpdates,
   isTelegramPrivateChatUpdate,
   mapSessionEventToChannelAction,
+  resolveApprovalToolName,
   scheduleFinishedChannelPayload,
   telegramPollingOffset,
 } from './startup-channel-wiring.js'
@@ -41,6 +42,11 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
       }),
     ]
     expect(mapSessionEventToChannelAction(batch[1]!, batch)?.summary).toContain('run_command')
+    const priorTools = new Map([['tc-1', 'run_command']])
+    expect(mapSessionEventToChannelAction(batch[1]!, [], priorTools)?.summary).toContain(
+      'run_command',
+    )
+    expect(resolveApprovalToolName('tc-1', [], priorTools)).toBe('run_command')
     expect(
       mapSessionEventToChannelAction(
         ev('s1', EventTypes.GOAL_ENDED, {
@@ -196,6 +202,14 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
         sessionId: 's1',
         runId: 's1',
         ts: 1,
+        type: EventTypes.TOOL_REQUESTED,
+        payload: { toolCallId: 'tc-2', name: 'read_file', input: {} },
+      },
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 's1',
+        ts: 1,
         type: EventTypes.APPROVAL_REQUESTED,
         payload: {
           approvalId: 'ap-2',
@@ -207,6 +221,54 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
     ])
     await new Promise((r) => setTimeout(r, 0))
     expect(remoteBroker.issueToken).toHaveBeenCalled()
+
+    events.publish([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 's1',
+        ts: 2,
+        type: EventTypes.TOOL_REQUESTED,
+        payload: { toolCallId: 'tc-5', name: 'run_command', input: {} },
+      },
+    ])
+    void approvals.request('s1', 'run', {
+      approvalId: 'ap-5',
+      toolCallId: 'tc-5',
+      runId: 'run',
+      agent: { id: 'builtin.coder', version: 1 },
+      tool: { name: 'run_command', category: 'execute', trust: 'builtin' },
+      input: {},
+      targets: { command: 'npm test' },
+      kind: 'tool',
+      reasonCode: 'ask',
+      matchedRuleIds: [],
+      preview: { summary: 'Run tests' },
+    })
+    events.publish([
+      {
+        v: 1,
+        sessionId: 's1',
+        runId: 's1',
+        ts: 3,
+        type: EventTypes.APPROVAL_REQUESTED,
+        payload: {
+          approvalId: 'ap-5',
+          toolCallId: 'tc-5',
+          matchedRuleIds: [],
+          reasonCode: 'ask',
+        },
+      },
+    ])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(deliver).toHaveBeenLastCalledWith(
+      'ch-tg',
+      expect.objectContaining({
+        toolName: 'run_command',
+        summary: 'Run tests',
+        targetSummary: 'npm test',
+      }),
+    )
 
     wiring.onScheduleRunFinished(
       {

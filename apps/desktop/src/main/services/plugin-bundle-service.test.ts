@@ -527,4 +527,85 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
       }),
     ).rejects.toThrow(/plugins\.invalid_manifest/)
   })
+
+  it('rejects scan failures for missing manifest, bad json, and symlinks', () => {
+    expect(() => scanPluginDirectory(join(tmpdir(), 'missing-plugin-dir'))).toThrow(
+      /plugins\.invalid_source/,
+    )
+    const root = makeDir('cairn-plugin-scan-')
+    expect(() => scanPluginDirectory(root)).toThrow(/plugins\.invalid_manifest/)
+    writeFileSync(join(root, 'cairn-plugin.json'), '{not-json')
+    expect(() => scanPluginDirectory(root)).toThrow(/plugins\.invalid_manifest/)
+    writeFileSync(
+      join(root, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.symlink',
+        version: '1.0.0',
+        name: 'Symlink',
+      }),
+    )
+    writeFileSync(join(root, 'payload.txt'), 'data')
+    symlinkSync('payload.txt', join(root, 'link-out'))
+    expect(() => scanPluginDirectory(root)).toThrow(/plugins\.symlink_rejected/)
+  })
+
+  it('summarizes hook and mcp manifests in both array and map layouts', () => {
+    const root = makeDir('cairn-plugin-cap-')
+    writeFileSync(
+      join(root, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.caps',
+        version: '1.0.0',
+        name: 'Caps',
+        contributes: {
+          hooks: './hooks.json',
+          mcp: './mcp.json',
+        },
+      }),
+    )
+    writeFileSync(
+      join(root, 'hooks.json'),
+      JSON.stringify({
+        hooks: { PreToolUse: [{ command: 'pnpm lint' }] },
+      }),
+    )
+    writeFileSync(
+      join(root, 'mcp.json'),
+      JSON.stringify({ servers: { docs: { command: 'node' } } }),
+    )
+    const scanned = scanPluginDirectory(root)
+    expect(scanned.capabilities.hookCommands).toEqual(['pnpm lint'])
+    expect(scanned.capabilities.mcpServers).toEqual(['docs'])
+    writeFileSync(join(root, 'hooks.json'), 'not-json')
+    writeFileSync(join(root, 'mcp.json'), '{bad')
+    const broken = scanPluginDirectory(root)
+    expect(broken.capabilities.hookCommands[0]).toContain('unparseable')
+    expect(broken.capabilities.mcpServers[0]).toContain('unparseable')
+    writeFileSync(
+      join(root, 'hooks.json'),
+      JSON.stringify({ hooks: [{ command: 'arr-hook' }, { command: 1 }] }),
+    )
+    const arrayHooks = scanPluginDirectory(root)
+    expect(arrayHooks.capabilities.hookCommands).toEqual(['arr-hook'])
+  })
+
+  it('enforces file count limits while scanning plugin directories', () => {
+    const root = makeDir('cairn-plugin-limit-')
+    writeFileSync(
+      join(root, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: 'acme.limit', version: '1', name: 'Limit' }),
+    )
+    for (let i = 0; i < 201; i += 1) {
+      writeFileSync(join(root, `payload-${i}.txt`), 'x')
+    }
+    expect(() => scanPluginDirectory(root)).toThrow(/plugins\.limit_exceeded/)
+    writeFileSync(
+      join(root, 'cairn-plugin.json'),
+      JSON.stringify({ schemaVersion: 1, id: '', version: '1', name: 'Bad' }),
+    )
+    rmSync(join(root, 'payload-0.txt'))
+    expect(() => scanPluginDirectory(root)).toThrow(/plugins\.invalid_manifest/)
+  })
 })

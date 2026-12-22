@@ -117,6 +117,8 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
     await waitFor(() => {
       expect(screen.getByText(/lint/i)).toBeTruthy()
+      expect(screen.getByText(/^钩子：/)).toBeTruthy()
+      expect(screen.getByText(/^MCP 服务：/)).toBeTruthy()
     })
 
     fireEvent.change(screen.getByLabelText('搜索目录'), { target: { value: 'starter' } })
@@ -144,6 +146,7 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
       expect(screen.getByRole('switch', { name: '启用' })).toBeTruthy()
     })
 
+    fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
     fireEvent.click(screen.getByRole('button', { name: '卸载' }))
     await waitFor(() => {
       expect(screen.getByText('暂未安装任何插件包。')).toBeTruthy()
@@ -218,6 +221,235 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
+    })
+  })
+
+  it('resolves the active project from the selected session and hides empty capability pills', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [] } }
+      }
+      if (method === 'plugins.list') {
+        return {
+          safeMode: false,
+          plugins: [
+            {
+              id: 'acme.min',
+              version: '1.0.0',
+              name: 'Minimal',
+              description: '',
+              sourceType: 'git',
+              sourceRef: '{}',
+              installPath: '/m',
+              contentSha256: HASH,
+              trustState: 'text_only',
+              enabledGlobal: true,
+              capabilities: {
+                skills: [],
+                rules: [],
+                commands: [],
+                agents: [],
+                hookCommands: [],
+                mcpServers: [],
+                hasExecutable: false,
+              },
+              installedAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }
+      }
+      return {}
+    })
+    const store = createSessionStore({
+      ready: async () => undefined,
+      request: request as MainApi['request'],
+      on: () => () => undefined,
+    })
+    store.setState({
+      activeSessionId: 's-active',
+      projects: [{ projectId: 'p-match', name: 'Match', path: '/work/demo', createdAt: 1 }],
+      sessions: [
+        {
+          sessionId: 's-active',
+          projectPath: '/work/demo',
+          title: 'Active',
+          status: 'idle',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <PluginsSettings api={{ request } as unknown as MainApi} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('plugin-row-acme.min')).toBeTruthy()
+    })
+    expect(screen.queryByText('技能 0')).toBeNull()
+  })
+
+  it('renders localized contribution details and project-scoped toggle', async () => {
+    const request = vi.fn(async (method: string, _params: Record<string, unknown>) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [] } }
+      }
+      if (method === 'plugins.list') {
+        return {
+          safeMode: false,
+          plugins: [
+            {
+              id: 'acme.full',
+              version: '2.0.0',
+              name: 'Full Kit',
+              description: 'All caps',
+              sourceType: 'git',
+              sourceRef: 'https://github.com/acme/full.git#main',
+              installPath: '/full',
+              contentSha256: HASH,
+              trustState: 'trusted',
+              enabledGlobal: true,
+              projectEnabled: true,
+              capabilities: {
+                skills: ['kit:hint'],
+                rules: ['style.md'],
+                commands: ['kit:plan'],
+                agents: ['plugin:acme:lead'],
+                hookCommands: [],
+                mcpServers: [],
+                hasExecutable: false,
+              },
+              installedAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }
+      }
+      if (method === 'plugins.setEnabled') return { ok: true }
+      return {}
+    })
+    const store = createSessionStore({
+      ready: async () => undefined,
+      request: request as MainApi['request'],
+      on: () => () => undefined,
+    })
+    store.setState({
+      projects: [{ projectId: 'p-demo', name: 'Demo', path: '/demo', createdAt: 1 }],
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <PluginsSettings api={{ request } as unknown as MainApi} />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('plugin-row-acme.full')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
+    await waitFor(() => {
+      expect(screen.getByText(/^技能：kit:hint/)).toBeTruthy()
+      expect(screen.getByText(/^规则：/)).toBeTruthy()
+      expect(screen.getByText(/^命令：kit:plan/)).toBeTruthy()
+      expect(screen.getByText(/^代理：/)).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('switch', { name: '在当前项目启用' }))
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith(
+        'plugins.setEnabled',
+        expect.objectContaining({ enabled: false, projectId: 'p-demo' }),
+      )
+    })
+  })
+
+  it('filters the marketplace by tag text in the search box', async () => {
+    const tagged: PluginCatalogEntry = {
+      ...catalogEntry,
+      id: 'acme.observe',
+      name: 'Observe Kit',
+      tags: ['observability'],
+    }
+    const request = vi.fn(async (method: string) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry, tagged] } }
+      }
+      if (method === 'plugins.list') return { safeMode: false, plugins: [] }
+      return {}
+    })
+    renderPlugins({ request } as unknown as MainApi)
+    await waitFor(() => {
+      expect(screen.getByText('Cairn Starter')).toBeTruthy()
+      expect(screen.getByText('Observe Kit')).toBeTruthy()
+    })
+    fireEvent.change(screen.getByLabelText('搜索目录'), { target: { value: 'observability' } })
+    await waitFor(() => {
+      expect(screen.queryByText('Cairn Starter')).toBeNull()
+      expect(screen.getByText('Observe Kit')).toBeTruthy()
+    })
+  })
+
+  it('marks catalog entries as installed when the bundle id matches', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry] } }
+      }
+      if (method === 'plugins.list') {
+        return {
+          safeMode: false,
+          plugins: [
+            {
+              id: catalogEntry.id,
+              version: '1.0.0',
+              name: 'Installed',
+              description: '',
+              sourceType: 'catalog',
+              sourceRef: catalogEntry.id,
+              installPath: '/x',
+              contentSha256: HASH,
+              trustState: 'text_only',
+              enabledGlobal: true,
+              capabilities: {
+                skills: [],
+                rules: [],
+                commands: [],
+                agents: [],
+                hookCommands: [],
+                mcpServers: [],
+                hasExecutable: false,
+              },
+              installedAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }
+      }
+      return {}
+    })
+    renderPlugins({ request } as unknown as MainApi)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '已安装' })).toBeTruthy()
+    })
+  })
+
+  it('shows marketplace empty state when the search matches nothing', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry] } }
+      }
+      if (method === 'plugins.list') return { safeMode: false, plugins: [] }
+      return {}
+    })
+    renderPlugins({ request } as unknown as MainApi)
+    await waitFor(() => {
+      expect(screen.getByText('Cairn Starter')).toBeTruthy()
+    })
+    fireEvent.change(screen.getByLabelText('搜索目录'), { target: { value: 'no-such-plugin' } })
+    await waitFor(() => {
+      expect(screen.getByText('没有匹配的目录条目。')).toBeTruthy()
     })
   })
 

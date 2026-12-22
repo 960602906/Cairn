@@ -21,4 +21,17 @@ describe('checkBundledSearch', () => {
     dir = mkdtempSync(join(tmpdir(), 'cairn-smoke-search-'))
     await expect(checkBundledSearch(join(dir, 'rg'), join(dir, 'ws'))).rejects.toThrow()
   })
+
+  it('fails when search output does not match the smoke needle', async () => {
+    const { vi } = await import('vitest')
+    const tools = await import('@cairn/tools')
+    vi.spyOn(tools, 'createSearchTool').mockReturnValue({
+      execute: async () => ({
+        content: [{ type: 'text' as const, text: 'no matches here' }],
+      }),
+    } as never)
+    dir = mkdtempSync(join(tmpdir(), 'cairn-smoke-search-'))
+    await expect(checkBundledSearch(rgPath, join(dir, 'ws'))).rejects.toThrow(/unexpected result/)
+    vi.restoreAllMocks()
+  })
 })
