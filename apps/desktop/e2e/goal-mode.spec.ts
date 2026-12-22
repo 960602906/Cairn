@@ -211,6 +211,8 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     replyByPrompt: {
       '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
     },
+    // 首轮完成后立刻回退，避免连续 not_met 无进展判定触发 stalled 暂停盖住 rewind。
+    delayByPrompt: { '# Goal evaluation': 120_000 },
   })
   try {
     const { window } = await launch()
@@ -219,8 +221,7 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await sendPrompt(window, '/goal 完成重构')
 
     // 第一轮回复出来即可重新生成；回退把仍活动的目标暂停为 rewind。
-    // 判定为 not_met 会自动续轮，多轮后每轮都有一个「重新生成」按钮；取最早那轮。
-    const regenerate = window.getByRole('button', { name: '重新生成' }).first()
+    const regenerate = window.getByRole('button', { name: '重新生成' })
     await expect(regenerate).toBeVisible({ timeout: 20_000 })
     await regenerate.click()
     const dialog = window.getByRole('dialog', { name: '回退这段对话？' })
