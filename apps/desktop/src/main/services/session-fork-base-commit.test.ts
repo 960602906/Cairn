@@ -100,12 +100,7 @@ describe('resolveForkWorktreeBaseCommit (M15-05)', () => {
         't1',
       ),
       ev(43, EventTypes.TURN_COMPLETED, { durationMs: 1 }, 't1'),
-      ev(
-        44,
-        EventTypes.CHECKPOINT_CREATED,
-        { commit: 'b'.repeat(40), reason: 'turn_end' },
-        't1',
-      ),
+      ev(44, EventTypes.CHECKPOINT_CREATED, { commit: 'b'.repeat(40), reason: 'turn_end' }, 't1'),
     ]
     const prefix = events.filter((e) => e.seq <= 42)
     expect(resolveForkWorktreeBaseCommit(prefix, events, 42)).toBe('a'.repeat(40))
