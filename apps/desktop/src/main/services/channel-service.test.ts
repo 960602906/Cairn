@@ -325,5 +325,34 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
     } finally {
       storage2.close()
     }
+
+    // Memory storage notificationChannels branches
+    const { createMemoryStorage } = await import('@cairn/storage')
+    const mem = createMemoryStorage()
+    const created = mem.notificationChannels.upsert({
+      channelId: 'm-ch-1',
+      type: 'webhook',
+      name: 'Mem Hook',
+      enabled: true,
+      events: ['approval.requested'],
+      projectIds: ['p1'],
+      endpointUrl: 'https://hooks.example.com/m',
+      secretRef: 'sec-1',
+      allowedSenderIds: ['u1'],
+    })
+    expect(mem.notificationChannels.get('m-ch-1')?.name).toBe('Mem Hook')
+    expect(mem.notificationChannels.get('missing')).toBeUndefined()
+    // Update preserves createdAt and clears optional fields
+    const updated = mem.notificationChannels.upsert({
+      channelId: 'm-ch-1',
+      type: 'webhook',
+      name: 'Mem Hook v2',
+      enabled: false,
+      events: ['goal.completed'],
+    })
+    expect(updated.createdAt).toBe(created.createdAt)
+    expect(mem.notificationChannels.list()).toHaveLength(1)
+    mem.notificationChannels.remove('m-ch-1')
+    expect(mem.notificationChannels.list()).toEqual([])
   })
 })
