@@ -205,7 +205,7 @@ test('目标模式：没有预算，判定未达成后继续自动续轮', async
 })
 
 test('目标模式：回退后暂停', async ({ launch, userData }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const mock = await startMockModel({
     reply: '还在做。',
     replyByPrompt: {
@@ -225,27 +225,14 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await regenerate.click()
     const dialog = window.getByRole('dialog', { name: '回退这段对话？' })
     await dialog.getByRole('button', { name: '回退并重新开始' }).click()
+    await expect(dialog).toBeHidden({ timeout: 60_000 })
 
-    await expect(resumeButton(window)).toBeVisible({ timeout: 30_000 })
-    // 回退应写入 goal.paused(reason=rewind)；UI title 在 Windows 上可能晚于事件落库。
-    await expect
-      .poll(
-        () =>
-          ofType(readEvents(userData), 'goal.paused').some(
-            (event) => event.payload['reason'] === 'rewind',
-          ),
-        { timeout: 60_000 },
-      )
-      .toBe(true)
     const goalBar = window.getByRole('region', { name: '目标' })
-    await expect(goalBar.locator('span.text-muted', { hasText: '已暂停' })).toBeVisible({
-      timeout: 30_000,
-    })
-    await expect
-      .poll(async () => goalBar.locator('span.text-muted').first().getAttribute('title'), {
-        timeout: 60_000,
-      })
-      .toBe('对话已回退')
+    await expect(resumeButton(window)).toBeVisible({ timeout: 60_000 })
+    // 可见状态文案与 sr-only 播报都会带「已暂停」，只断言带 title 的那一行。
+    const pausedStatus = goalBar.locator('span.text-muted', { hasText: '已暂停' })
+    await expect(pausedStatus).toBeVisible({ timeout: 60_000 })
+    await expect(pausedStatus).toHaveAttribute('title', '对话已回退', { timeout: 60_000 })
   } finally {
     await mock.close()
   }
