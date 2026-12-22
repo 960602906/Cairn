@@ -206,6 +206,21 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
     })
   })
 
+  it('defaults classifier reason language to Simplified Chinese when locale is omitted', async () => {
+    let capturedSystem = ''
+    const classifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto', { locale: undefined }),
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: '低风险' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('Simplified Chinese')
+  })
+
   it('instructs the classifier to write reason in English when locale is en-US', async () => {
     let capturedSystem = ''
     const classifier = createApprovalClassifierService({

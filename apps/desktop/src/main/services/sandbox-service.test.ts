@@ -44,9 +44,10 @@ function setup(
     api?: () => Promise<SandboxNativeApi | undefined>
     startProxy?: typeof startSandboxNetworkProxy
     events?: { publish: (batch: UnsequencedEvent[]) => EventEnvelope[] }
+    onError?: (error: unknown) => void
   } = {},
 ) {
-  const onError = vi.fn()
+  const onError = options.onError ?? vi.fn()
   const settings: Settings = {
     locale: 'zh-CN',
     providers: [],
@@ -116,6 +117,64 @@ describe('createSandboxService', () => {
     ])
     await service.shutdown()
   })
+
+  it('reuses the same allowlist proxy across repeated forCommands calls', async () => {
+    const fakeProxy = {
+      port: 18_002,
+      token: 't',
+      env: () => ({ HTTP_PROXY: 'http://127.0.0.1:18002' }),
+      close: async () => undefined,
+    }
+    const startProxy = vi.fn(async () => fakeProxy)
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: ['example.com'],
+      },
+      startProxy,
+    })
+    await service.forCommands({ sessionId: 's1', runId: 'r1' })
+    await service.forCommands({ sessionId: 's1', runId: 'r2' })
+    expect(startProxy).toHaveBeenCalledTimes(1)
+    await service.shutdown()
+  })
+
+  it('swallows publish errors from sandbox.network.blocked', async () => {
+    const onError = vi.fn()
+    const startProxy: typeof startSandboxNetworkProxy = vi.fn(async (opts) => {
+      opts.onBlocked?.({
+        host: 'blocked.test',
+        port: 443,
+        method: 'CONNECT',
+        reason: 'domain_not_allowed',
+      })
+      return {
+        port: 18_003,
+        token: 't',
+        env: () => ({}),
+        close: async () => undefined,
+      }
+    })
+    const { service } = setup({
+      settings: {
+        sandboxProfile: 'workspace-write',
+        sandboxNetwork: 'allowlist',
+        sandboxAllowedDomains: [],
+      },
+      startProxy,
+      onError,
+      events: {
+        publish: () => {
+          throw new Error('db down')
+        },
+      },
+    })
+    await service.forCommands({ sessionId: 's1', runId: 'r1' })
+    expect(onError).toHaveBeenCalled()
+    await service.shutdown()
+  })
+
   it('defaults the platform and environment to the current process', async () => {
     const probe = vi.fn(async () => capability())
     const service = createSandboxService({
