@@ -176,6 +176,7 @@ describe('Reasoning presentation', () => {
     expect(body?.className).toMatch(/border-l/)
     expect(body?.className).not.toMatch(/bg-sunk/)
     expect(body?.className).not.toMatch(/border-hairline/)
+    expect(body?.className).toContain('[overflow-wrap:anywhere]')
     expect(container.querySelector('.stream-caret')).toBeTruthy()
   })
 })

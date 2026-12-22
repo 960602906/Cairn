@@ -139,6 +139,16 @@ describe('用户消息气泡宽度', () => {
     expect(group.className).not.toContain('w-full')
   })
 
+  it('超长网址在气泡内可换行且仍可点击', () => {
+    const longUrl =
+      'http://120.78.154.28:40008/doc.html#/jlt/%E6%B1%A1%E6%9F%93%E7%9B%91%E6%B5%8B/%E6%9F%A5%E8%AF%A2%E6%B1%A1%E6%9F%93%E7%89%A9%E5%AE%9E%E6%97%B6%E6%95%B0%E6%8D%AE'
+    const group = renderLongUserMessage(`${longUrl}\n根据接口文档修改`)
+    const link = within(group).getByRole('link')
+    expect(link.getAttribute('href')).toBe(longUrl)
+    expect(link.className).toContain('[overflow-wrap:anywhere]')
+    expect(group.querySelector('p')?.className).toContain('break-words')
+  })
+
   function renderLongUserMessage(long: string) {
     const store = createStore<Record<string, unknown>>(() => ({
       activeSessionId: 's1',

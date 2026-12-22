@@ -82,6 +82,7 @@ import { languageForPath } from './languages.js'
 import { TerminalCard, type TerminalCardProps } from './TerminalCard.js'
 import { ToolHookBadges } from './ToolHookBadges.js'
 import { parseReadFileOutput, parseRunCommandOutput } from './tool-results.js'
+import { breakLongUnbrokenClass } from './text-wrap.js'
 import { cn, Collapsible, CollapsibleContent, CollapsibleTrigger, Shimmer } from './ui/index.js'
 import {
   CODE_MAX_HEIGHT,
@@ -564,7 +565,7 @@ export function ToolStep({
           />
         </div>
         {tool?.error && (
-          <div role="note" className="ml-step-indent text-note text-danger">
+          <div role="note" className={`ml-step-indent text-note text-danger ${breakLongUnbrokenClass}`}>
             {translateError(i18n, tool.error)}
           </div>
         )}

@@ -37,6 +37,7 @@ import { fileRefCandidates, fileRefsInText, parseFileRef, parseLocalFileHref } f
 import { HtmlSandboxPreview, isInteractivePreviewLang } from './HtmlSandboxPreview.js'
 import { languageByName } from './languages.js'
 import { linkClass } from './link-styles.js'
+import { breakLongUnbrokenClass } from './text-wrap.js'
 import { splitStableBlocks } from './markdown-blocks.js'
 import { SegmentedControl } from './ui/index.js'
 
@@ -310,12 +311,17 @@ const components: Components = {
   ),
   h5: (props) => <h5 className="mt-3 mb-1 font-semibold text-fg first:mt-0" {...strip(props)} />,
   h6: (props) => <h6 className="mt-3 mb-1 font-semibold text-fg2 first:mt-0" {...strip(props)} />,
-  p: (props) => <p className="my-2.5 first:mt-0 last:mb-0" {...strip(props)} />,
+  p: (props) => (
+    <p className={`my-2.5 first:mt-0 last:mb-0 ${breakLongUnbrokenClass}`} {...strip(props)} />
+  ),
   ul: (props) => <ul className="my-2.5 list-disc pl-6 marker:text-faint" {...strip(props)} />,
   ol: (props) => <ol className="my-2.5 list-decimal pl-6 marker:text-muted" {...strip(props)} />,
-  li: (props) => <li className="my-1 pl-1" {...strip(props)} />,
+  li: (props) => <li className={`my-1 pl-1 ${breakLongUnbrokenClass}`} {...strip(props)} />,
   blockquote: (props) => (
-    <blockquote className="my-3 border-l-2 border-hair2 pl-3.5 text-fg2" {...strip(props)} />
+    <blockquote
+      className={`my-3 border-l-2 border-hair2 pl-3.5 text-fg2 ${breakLongUnbrokenClass}`}
+      {...strip(props)}
+    />
   ),
   hr: () => <hr className="my-5 border-0 border-t-hairline border-hair2" />,
   a: MarkdownAnchor,

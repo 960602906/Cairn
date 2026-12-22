@@ -12,6 +12,7 @@ import type { MemoryEntry } from '@cairn/protocol'
 import { resolveAgentName } from './agents/model.js'
 import { MemoryImportance, MemorySpine } from './memory-visuals.js'
 import { useSessionStore } from './store-context.js'
+import { preWrapBreakClass } from './text-wrap.js'
 import { Button, ConfirmDialog, cn } from './ui/index.js'
 import { MemorySources } from '@cairn/protocol/runtime'
 
@@ -233,7 +234,7 @@ export function MemoryEntryCard({
         </div>
       ) : (
         <>
-          <p className={cn('mt-2 whitespace-pre-wrap text-body text-fg', hidden && 'line-clamp-4')}>
+          <p className={cn('mt-2 text-body text-fg', preWrapBreakClass, hidden && 'line-clamp-4')}>
             {entry.content}
           </p>
           {collapsible && (

@@ -56,6 +56,7 @@ import {
 } from './model.js'
 import { Reasoning } from './thinking-region.js'
 import { TurnCards } from './TurnCards.js'
+import { preWrapBreakClass, breakLongUnbrokenClass } from '../text-wrap.js'
 import { RegenerateButton } from './UserMessageItem.js'
 
 export { Reasoning, ThinkingBody } from './thinking-region.js'
@@ -163,7 +164,11 @@ export const AssistantContent = memo(function AssistantContent({
       )
     }
     if (part.type === 'image') return <p key={index}>{t('message.image')}</p>
-    return <p key={index}>{part.name}</p>
+    return (
+      <p key={index} className={breakLongUnbrokenClass}>
+        {part.name}
+      </p>
+    )
   })
 })
 
@@ -493,7 +498,7 @@ export function CompactionMark({ summary }: { readonly summary: string }) {
         </span>
       </Divider>
       {open && (
-        <p className="whitespace-pre-wrap rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted">
+        <p className={`${preWrapBreakClass} rounded-card bg-sunk px-3.5 py-2.5 text-note text-muted`}>
           {summary}
         </p>
       )}

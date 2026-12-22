@@ -40,6 +40,7 @@ import {
   SettingsGroup,
   ToggleRow,
 } from './Field.js'
+import { preWrapBreakClass } from '../text-wrap.js'
 import { SettingsHeader } from './SettingsPage.js'
 import { MemoryEmbeddingSection } from './MemoryEmbeddingSection.js'
 import { useSettingsData } from './settings-data-cache.js'
@@ -442,7 +443,7 @@ export function MemorySettings() {
                         className="group flex items-start justify-between gap-3 px-4 py-3 transition hover:bg-sunk/40"
                       >
                         <div className="min-w-0 flex-1 space-y-1">
-                          <p className="whitespace-pre-wrap text-ui leading-relaxed text-fg">
+                          <p className={cn('text-ui leading-relaxed text-fg', preWrapBreakClass)}>
                             {entry.content}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-micro text-muted">

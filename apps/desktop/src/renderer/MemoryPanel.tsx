@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import type { SessionView } from '@cairn/core'
 import type { MemoryEntry, MemoryScope, SessionStatus } from '@cairn/protocol'
 import { useSessionStore } from './store-context.js'
+import { preWrapBreakClass } from './text-wrap.js'
 import { Button, Checkbox, PanelEmpty, SegmentedControl, cn } from './ui/index.js'
 
 type PanelTab = 'all' | 'pending' | 'project' | 'global'
@@ -385,7 +386,7 @@ export function MemoryPanel({
                     className="flex items-start justify-between gap-2.5 px-3 py-2.5"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <p className="whitespace-pre-wrap text-ui leading-relaxed text-fg">
+                      <p className={cn('text-ui leading-relaxed text-fg', preWrapBreakClass)}>
                         {entry.content}
                       </p>
                       <p className="text-micro text-muted">{t(`memory.scope.${entry.scope}`)}</p>
@@ -495,7 +496,7 @@ export function MemoryPanel({
                     className="group flex items-start justify-between gap-2 px-3 py-2.5 transition hover:bg-raise/40"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <p className="whitespace-pre-wrap text-ui leading-relaxed text-fg">
+                      <p className={cn('text-ui leading-relaxed text-fg', preWrapBreakClass)}>
                         {entry.content}
                       </p>
                       <div className="flex items-center gap-1.5 text-micro text-muted">
