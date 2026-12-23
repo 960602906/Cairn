@@ -375,6 +375,38 @@ describe('sandbox-network-proxy & three-platform enforcement (ADR-0071, M15-07)'
     expect(denied.body).toContain('domain_not_allowed')
   })
 
+  it('returns 407 when proxy authorization is missing or malformed', async () => {
+    const proxy = await startSandboxNetworkProxy({ allowedDomains: () => ['example.com'] })
+    proxies.push(proxy)
+    expect((await httpViaProxy(proxy.port, 'http://example.com/')).statusCode).toBe(407)
+    expect((await httpViaProxy(proxy.port, 'http://example.com/', 'Basic %%%%')).statusCode).toBe(
+      407,
+    )
+  })
+
+  it('blocks IP-literal proxy targets and DNS failures', async () => {
+    const blocked: SandboxNetworkBlockedEvent[] = []
+    const proxy = await startSandboxNetworkProxy({
+      allowedDomains: () => ['example.com', 'dns-fail.test'],
+      onBlocked: (event) => blocked.push(event),
+      resolveHost: async (host) => {
+        if (host === 'dns-fail.test') throw new Error('ENOTFOUND')
+        return ['93.184.216.34']
+      },
+    })
+    proxies.push(proxy)
+    const auth = `Basic ${Buffer.from(`cairn:${proxy.token}`).toString('base64')}`
+    const ipLiteral = await httpViaProxy(proxy.port, 'http://93.184.216.34/', auth)
+    expect(ipLiteral.statusCode).toBe(403)
+    expect(ipLiteral.body).toContain('ip_literal_blocked')
+    const dnsFail = await httpViaProxy(proxy.port, 'http://dns-fail.test/', auth)
+    expect(dnsFail.statusCode).toBe(403)
+    expect(dnsFail.body).toContain('dns_failed')
+    expect(blocked.map((e) => e.reason)).toEqual(
+      expect.arrayContaining(['ip_literal_blocked', 'dns_failed']),
+    )
+  })
+
   it('generates Seatbelt loopback proxy rule and reports honest networkEnforcement across platforms', () => {
     const sbpl = buildSeatbeltProfile({
       policy: { profile: 'workspace-write', network: 'allowlist', proxyPort: 45123 },

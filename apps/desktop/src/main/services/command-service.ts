@@ -51,7 +51,10 @@ export interface CommandServiceOptions {
    * 后台命令的沙箱（M5-04）：按设置解析策略与执行器。沙箱不可用时执行器仍会失败关闭，
    * 不会静默回退到无沙箱执行。
    */
-  readonly sandbox?: () => Promise<CommandSandbox | undefined>
+  readonly sandbox?: (audit: {
+    readonly sessionId: string
+    readonly runId: string
+  }) => Promise<CommandSandbox | undefined>
   readonly now?: () => number
   readonly id?: () => string
   readonly onError?: (error: unknown) => void
@@ -60,6 +63,7 @@ export interface CommandServiceOptions {
 export interface CommandSandbox {
   readonly runner: SandboxRunner
   readonly policy: SandboxPolicy
+  readonly proxyEnv?: Readonly<Record<string, string>>
 }
 
 export function createCommandService(options: CommandServiceOptions) {
@@ -186,7 +190,10 @@ export function createCommandService(options: CommandServiceOptions) {
       )
       if (closing || active.size >= MAX_RUNNING)
         throw new Error('Background command service is closing or full')
-      const sandbox = await options.sandbox?.()
+      const sandbox = await options.sandbox?.({
+        sessionId: input.sessionId,
+        runId: input.runId,
+      })
       const policy = input.sandbox ?? sandbox?.policy
       /**
        * 事件里必须给出实际执行方式：没有执行器时命令要么已经过“本次不使用沙箱”审批，要么设置允许
@@ -251,6 +258,7 @@ export function createCommandService(options: CommandServiceOptions) {
         collectOutput: false,
         onStdout: write('stdout'),
         onStderr: write('stderr'),
+        ...(sandbox?.proxyEnv ? { extraEnv: sandbox.proxyEnv } : {}),
         ...(policy && sandbox ? { sandbox: { runner: sandbox.runner, policy } } : {}),
       })
         .then((result) => {

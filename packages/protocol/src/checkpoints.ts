@@ -12,6 +12,7 @@ export const CheckpointId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 
 export const CheckpointReason = z.enum([
   'turn_start',
+  'turn_end',
   'before_command',
   'before_restore',
   'before_merge',

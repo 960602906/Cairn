@@ -143,7 +143,11 @@ for (const decision of ['allow', 'deny'] as const) {
         const { checkpoints } = await request<{
           checkpoints: { checkpointId: string; reason: string }[]
         }>(window, 'checkpoint.list', { sessionId: id })
-        expect(checkpoints.map((c) => c.reason)).toEqual(['turn_start', 'before_command'])
+        expect(checkpoints.map((c) => c.reason)).toEqual([
+          'turn_start',
+          'before_command',
+          'turn_end',
+        ])
         const extra = path.join(projectDir(userData), 'after-turn.txt')
         writeFileSync(extra, 'later')
         const target = { sessionId: id, checkpointId: checkpoints[0]!.checkpointId }
@@ -165,6 +169,7 @@ for (const decision of ['allow', 'deny'] as const) {
         expect(after.checkpoints.map((c) => c.reason)).toEqual([
           'turn_start',
           'before_command',
+          'turn_end',
           'before_restore',
           'before_restore',
         ])

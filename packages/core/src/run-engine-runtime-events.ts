@@ -169,6 +169,7 @@ export function endTurn(
   }
   if (ctx.state() === 'tooling') ctx.transition('thinking')
   ctx.transition('completed')
+  turn.completedOk = true
   ctx.emit(EventTypes.TURN_COMPLETED, { durationMs })
 }
 

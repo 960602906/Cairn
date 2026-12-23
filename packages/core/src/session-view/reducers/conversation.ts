@@ -219,8 +219,17 @@ export function reduceConversation(
       }
       return trackGoalTurn(result ?? view, event) ?? result
     }
-    case EventTypes.TURN_COMPLETED:
-      return endTurn(view, event, { status: 'completed', durationMs: event.payload.durationMs })
+    case EventTypes.TURN_COMPLETED: {
+      const ended = endTurn(view, event, {
+        status: 'completed',
+        durationMs: event.payload.durationMs,
+      })
+      if (!ended || event.turnId === undefined) return ended
+      return {
+        ...ended,
+        turnEndSeqs: { ...ended.turnEndSeqs, [event.turnId]: event.seq },
+      }
+    }
     case EventTypes.TURN_ABORTED: {
       const ended = endTurn(view, event, {
         status: 'aborted',

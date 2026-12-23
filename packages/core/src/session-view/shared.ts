@@ -186,7 +186,7 @@ export function endTurn(
 ): SessionView | undefined {
   return updateTurn(view, event, (turn) =>
     turn.status === 'running'
-      ? { ...turn, ...patch, retry: undefined, endedAt: event.ts }
+      ? { ...turn, ...patch, retry: undefined, endedAt: event.ts, endSeq: event.seq }
       : undefined,
   )
 }

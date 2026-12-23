@@ -143,6 +143,14 @@ class PiSession implements RuntimeSession {
       identity: { attribution: null },
       /* v8 ignore next -- held.agent 在构造结束前已赋值，回调只可能在之后调用 */
       transformContext: (messages) => this.#transformContext(held.agent ?? this.#agent, messages),
+      // MCP 懒加载等同轮次动态换工具：pi-agent-core 在 prompt() 开头快照 context.tools，
+      // setTools() 只更新 state；下一 step 前用 prepareNextTurnWithContext 把最新 tools 写回活动上下文。
+      prepareNextTurnWithContext: (turn) => ({
+        context: {
+          ...turn.context,
+          tools: held.agent?.state.tools ?? this.#agent.state.tools,
+        },
+      }),
     })
     held.agent = this.#agent
     this.#unsubscribe = this.#agent.subscribe((event) => this.#handle(event))

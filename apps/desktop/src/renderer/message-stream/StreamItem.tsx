@@ -193,6 +193,7 @@ export function Message({
       <AssistantTurnTail
         view={view}
         messageId={message.messageId}
+        runId={message.runId}
         turnId={message.turnId}
         incomplete={Boolean(message.incomplete && !toolsFollow)}
         isRootRun={isRootRun}
@@ -320,6 +321,7 @@ export function ActivityGroupItem({
       <AssistantTurnTail
         view={view}
         messageId={messageId}
+        runId={runId}
         turnId={turnId}
         incomplete={incomplete}
         isRootRun={isRootRun}

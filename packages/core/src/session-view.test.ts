@@ -120,6 +120,7 @@ describe('createSessionView', () => {
       usage: { inputTokens: 0, outputTokens: 0 },
       usageByTurn: {},
       contextTokens: undefined,
+      turnEndSeqs: {},
       checkpoints: [],
       restores: [],
       plans: [],
@@ -293,7 +294,9 @@ describe('reduceSession：一轮完整对话', () => {
       retryable: undefined,
       limitReached: undefined,
       retry: undefined,
+      endSeq: 12,
     })
+    expect(view.turnEndSeqs).toEqual({ t1: 12 })
   })
 
   it('用量只统计 usage.reported', () => {

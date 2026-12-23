@@ -60,7 +60,7 @@ export type PathResolution =
  * 创建检查点的时机（架构 §11.2）：每轮开始、每次执行命令前；委派写入类子运行前也要为父工作区
  * 建一个基线检查点（M4-08）。
  */
-export type CheckpointReason = 'turn_start' | 'before_command' | 'delegation'
+export type CheckpointReason = 'turn_start' | 'turn_end' | 'before_command' | 'delegation'
 
 /** 一次检查点创建的结果（P1-6）：除了 id，还带上没有纳入检查点的文件与警告。 */
 export interface CheckpointInfo {

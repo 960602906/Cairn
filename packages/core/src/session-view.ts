@@ -27,6 +27,7 @@ export function createSessionView(sessionId: string): SessionView {
     usage: ZERO_USAGE,
     usageByTurn: {},
     contextTokens: undefined,
+    turnEndSeqs: {},
     checkpoints: [],
     restores: [],
     plans: [],

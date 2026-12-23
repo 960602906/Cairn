@@ -220,6 +220,7 @@ export class RunEngine {
       stopBlocks: 0,
       repetitionLoop: false,
       wake: undefined,
+      completedOk: false,
     }
     this.#turn = turn
     let prepared: TurnPreparation | undefined
@@ -265,6 +266,7 @@ export class RunEngine {
           })
           await this.#retryLoop(turn)
           await this.#stopHookLoop(turn)
+          if (turn.completedOk) await this.#turnEndCheckpoint()
         }
       } catch {
         // 运行时或工具钩子抛出异常：在下面按内部错误结束本轮
@@ -397,6 +399,25 @@ export class RunEngine {
       signal.addEventListener('abort', wake)
       turn.wake = wake
     })
+  }
+
+  async #turnEndCheckpoint(): Promise<void> {
+    const checkpoints = this.#o.checkpoints
+    if (!checkpoints) return
+    try {
+      const info = await checkpoints.create('turn_end')
+      if (info !== undefined) {
+        this.#emit(EventTypes.CHECKPOINT_CREATED, {
+          checkpointId: info.id,
+          reason: 'turn_end',
+          ...(info.skippedLarge.length > 0 ? { skippedLarge: [...info.skippedLarge] } : {}),
+          ...(info.nestedRepos.length > 0 ? { nestedRepos: [...info.nestedRepos] } : {}),
+          ...(info.warnings !== '' ? { warnings: info.warnings } : {}),
+        })
+      }
+    } catch (error) {
+      this.#o.onCheckpointError?.(error)
+    }
   }
 
   async #turnCheckpoint(): Promise<void> {

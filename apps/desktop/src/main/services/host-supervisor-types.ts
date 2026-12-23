@@ -77,6 +77,7 @@ export interface HostSandboxInit {
   readonly capability: SandboxCapability
   readonly unavailable: SandboxUnavailableBehavior
   readonly appContainerName?: string
+  readonly proxyEnv?: Readonly<Record<string, string>>
 }
 
 /** 会话的检查点位置（M1-12b）：项目的影子仓库目录与会话的引用。 */
@@ -198,6 +199,11 @@ export interface HostSupervisorOptions {
   readonly ensureWorkspace?: (sessionId: string) => Promise<void> | undefined
   /** 命令沙箱（M5-04）；省略时不传，宿主按平台不支持处理。 */
   readonly resolveSandbox?: () => Promise<HostSandboxInit | undefined> | HostSandboxInit | undefined
+  /**
+   * 绑定沙箱网络审计上下文（M15-07）：宿主前台 `run_command` 经代理被拦时写入 `sandbox.network.blocked`。
+   * 在 `host.init` 之前调用，与会话的 `runId` 对应。
+   */
+  readonly prepareSandboxNetworkAudit?: (sessionId: string, runId: string) => Promise<void> | void
   /**
    * 记录宿主报告的文件改动（M1-08b，改动服务）。会话与运行由这个宿主确定。
    * 省略时宿主的 `changes.record` 报 `run.unsupported`。

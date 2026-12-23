@@ -206,6 +206,95 @@ describe('approval-classifier-service & smart-auto integration (ADR-0070, M15-06
     })
   })
 
+  it('defaults classifier reason language to Simplified Chinese when locale is omitted', async () => {
+    let capturedSystem = ''
+    const value = {
+      providers: [],
+      defaultModel: MODEL,
+      permissionMode: 'smart-auto' as const,
+    } as unknown as Settings
+    const classifier = createApprovalClassifierService({
+      settings: { get: () => value, permissionMode: () => 'smart-auto' },
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: '低风险' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('Simplified Chinese')
+  })
+
+  it('instructs the classifier to write reason in Simplified Chinese for zh-TW locale', async () => {
+    let capturedSystem = ''
+    const base = makeSettings('smart-auto')
+    const classifier = createApprovalClassifierService({
+      settings: {
+        get: () => ({ ...base.get(), locale: 'zh-TW' }) as unknown as Settings,
+        permissionMode: base.permissionMode,
+      },
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: '低風險' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('Simplified Chinese')
+  })
+
+  it('instructs the classifier to write reason in English when locale is en-US', async () => {
+    let capturedSystem = ''
+    const classifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto', { locale: 'en-US' }),
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'high', reason: 'Risky curl.' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('English')
+    expect(capturedSystem).not.toContain('Simplified Chinese')
+  })
+
+  it('instructs the classifier to write reason in Simplified Chinese when locale is empty', async () => {
+    let capturedSystem = ''
+    const base = makeSettings('smart-auto')
+    const classifier = createApprovalClassifierService({
+      settings: {
+        get: () => ({ ...base.get(), locale: '' }) as unknown as Settings,
+        permissionMode: base.permissionMode,
+      },
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'low', reason: '需确认' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('Simplified Chinese')
+  })
+
+  it('instructs the classifier to write reason in Simplified Chinese when locale is zh-CN', async () => {
+    let capturedSystem = ''
+    const classifier = createApprovalClassifierService({
+      settings: makeSettings('smart-auto', { locale: 'zh-CN' }),
+      callClassifier: async (input) => {
+        capturedSystem = input.systemPrompt
+        return {
+          text: JSON.stringify({ verdict: 'ask', riskLevel: 'medium', reason: '需人工确认' }),
+        }
+      },
+    })
+    await classifier.evaluate('s1', 'r1', makeRequest())
+    expect(capturedSystem).toContain('Simplified Chinese')
+  })
+
   it('fails closed on errors, malformed JSON, medium/high risk, and trips circuit breaker', async () => {
     const callClassifier = vi.fn(async () => ({ text: 'malformed output' }))
     const classifier = createApprovalClassifierService({
