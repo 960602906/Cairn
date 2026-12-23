@@ -1,6 +1,8 @@
 import { createToolRegistry } from '@cairn/core'
 import { sandboxExecution } from '@cairn/protocol'
+import * as tools from '@cairn/tools'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createSandboxRunner } from '@cairn/shell'
 import { createBuiltinTools } from './builtin-tools.js'
 import type { SandboxCapability, SandboxPolicy, SandboxRunner } from '@cairn/shell'
 
@@ -179,6 +181,44 @@ describe('createBuiltinTools', () => {
       reason: 'sandbox.restricted_token_unavailable',
     })
   })
+  it('rejects registration when the sandbox runner fails to start', async () => {
+    vi.mocked(createSandboxRunner).mockRejectedValueOnce(new Error('runner failed'))
+    const register = createBuiltinTools({ binDir: '/bin', selectShell: async () => shell })
+    await expect(
+      register(createToolRegistry(), '/w', 'auto', {
+        policy: { profile: 'workspace-write', network: 'none' },
+        capability,
+        unavailable: 'deny',
+      }),
+    ).rejects.toThrow('runner failed')
+  })
+
+  it('marks the sandbox unusable and drops the runner after a child start failure', async () => {
+    const onUnusable = vi.fn()
+    const register = createBuiltinTools({ binDir: '/bin', selectShell: async () => shell })
+    const registry = createToolRegistry()
+    const spy = vi.spyOn(tools, 'registerExecuteTools')
+    await register(registry, '/w', 'auto', {
+      policy: { profile: 'workspace-write', network: 'none' },
+      capability,
+      unavailable: 'deny',
+      onUnusable,
+    })
+    const opts = spy.mock.calls.at(-1)![1] as {
+      sandbox?: () => unknown
+      execution?: () => unknown
+      onSandboxStartFailure?: () => void
+    }
+    expect(opts.sandbox?.()).toBeDefined()
+    opts.onSandboxStartFailure?.()
+    expect(onUnusable).toHaveBeenCalledTimes(1)
+    expect(opts.sandbox?.()).toBeUndefined()
+    expect(opts.execution?.()).toMatchObject({ reason: 'sandbox.unavailable' })
+    opts.onSandboxStartFailure?.()
+    expect(onUnusable).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+
   it('accepts secondary roots for the sandbox from host init', async () => {
     const register = createBuiltinTools({
       binDir: '/bin',

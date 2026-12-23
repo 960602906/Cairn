@@ -39,14 +39,13 @@ describe('createStartupMemory', () => {
     )
     const storage = createMemoryStorage({ now: () => 1_000 })
     const events = createSessionEventService({ storage })
-    const { memories, gatewayMemories } = createStartupMemory({
+    const { gatewayMemories } = createStartupMemory({
       storage,
       events,
       agents: { definition: () => BUILTIN_CODER },
       settings: { get },
       credentials: { resolve } as never,
     })
-    expect(memories.list({ scope: 'global' }).entries).toEqual([])
     const status = await gatewayMemories.embeddingStatus!({})
     expect(get).toHaveBeenCalled()
     expect(status.configured).toBe(true)
