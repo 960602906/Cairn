@@ -373,7 +373,18 @@ describe('createScheduleService', () => {
     h.now.value = at('2026-12-01T10:00:00Z')
     h.service.start()
     expect(h.sessions.promptScheduled).not.toHaveBeenCalled()
-    expect(h.storage.scheduledTasks.get(task.taskId)?.nextRunAt).toBe(at('2026-12-02T09:00:00Z'))
+    expect(h.storage.scheduledTasks.get(task.taskId)).toMatchObject({
+      nextRunAt: at('2026-12-02T09:00:00Z'),
+      lastStatus: 'skipped',
+      runCount: 0,
+    })
+    expect(h.storage.scheduledTasks.runs.list(task.taskId)).toMatchObject([
+      {
+        status: 'skipped',
+        detail: 'missed',
+        scheduledFor: at('2026-12-01T09:00:00Z'),
+      },
+    ])
   })
 
   it('运行一次不改变下一次计划时间', () => {

@@ -995,6 +995,7 @@
   "scheduled.status.error": "Error",
   "scheduled.status.disabled": "Disabled",
   "scheduled.runSkipped": "Manual run was skipped or deferred because another run is active.",
+  "scheduled.runMissed": "This run was missed while Cairn was closed; you can run it manually.",
   "about.diagnostics.label": "Diagnostics",
   "about.diagnostics.hint": "Create a redacted zip locally to attach to a GitHub issue.",
   "about.diagnostics.open": "Export diagnostics…",

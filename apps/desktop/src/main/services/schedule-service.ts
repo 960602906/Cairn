@@ -243,7 +243,7 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
   function recordSkipped(
     task: ScheduledTaskRecord,
     scheduledFor: number,
-    reason: 'overlap' | 'concurrency' | 'expired',
+    reason: 'overlap' | 'concurrency' | 'expired' | 'missed',
   ): void {
     try {
       storage.scheduledTasks.runs.create({
@@ -551,10 +551,18 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
             }
             continue
           }
-          const plan = planNext(task, now())
+          const startedAt = now()
+          const plan = planNext(task, startedAt)
+          const missedCronAt =
+            task.spec.kind === 'cron' && task.nextRunAt !== undefined && task.nextRunAt <= startedAt
+              ? task.nextRunAt
+              : undefined
           // 应用关闭期间错过的一次性任务：先留一条“已跳过”记录，再停用（ADR-0053）。
-          if (task.spec.kind === 'once' && task.spec.at <= now()) {
+          if (task.spec.kind === 'once' && task.spec.at <= startedAt) {
             recordSkipped(task, task.spec.at, 'expired')
+          } else if (missedCronAt !== undefined) {
+            // 不补跑无人值守任务，记录最近一次错过的触发点，让用户可以在设置页手动重跑。
+            recordSkipped(task, missedCronAt, 'missed')
           }
           storage.scheduledTasks.update(task.taskId, {
             nextRunAt: plan.nextRunAt,

@@ -69,6 +69,32 @@ describe('ScheduledTasksSettings（ADR-0053）', () => {
     expect(screen.getByText(/已完成/)).toBeTruthy()
   })
 
+  it('说明错过的 Cron 触发不会自动补跑且可以手动运行', async () => {
+    const store = makeStore({
+      schedule: [
+        {
+          ...task,
+          lastStatus: 'skipped',
+          recentRuns: [
+            {
+              runId: 'r1',
+              taskId: task.taskId,
+              scheduledFor: Date.parse('2026-12-01T09:00:00+08:00'),
+              status: 'skipped',
+              detail: 'missed',
+              startedAt: Date.parse('2026-12-01T10:00:00+08:00'),
+            },
+          ],
+        },
+      ],
+    })
+    wrap(<ScheduledTasksSettings />, store)
+
+    expect(await screen.findByText(/应用关闭期间错过/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '运行一次' }))
+    expect(store.getState().runScheduleNow).toHaveBeenCalledWith(task.taskId)
+  })
+
   it('显示空状态', async () => {
     wrap(<ScheduledTasksSettings />, makeStore({ schedule: [], scheduleLoaded: true }))
     expect(await screen.findByText('还没有定时任务')).toBeTruthy()
