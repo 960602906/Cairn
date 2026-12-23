@@ -52,6 +52,7 @@ export interface HostCheckpoints extends ToolCheckpoints {
 
 const MESSAGES: Readonly<Record<CheckpointReason, string>> = {
   turn_start: 'turn start',
+  turn_end: 'turn end',
   before_command: 'before command',
   delegation: 'before delegation',
 }

@@ -37,9 +37,9 @@ beforeEach(() => {
   storage.projects.create({ projectId: 'p1', name: 'project', path: project })
 })
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks()
-  fs.rmSync(tmp, { recursive: true, force: true })
+  await fsp.rm(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 })
 })
 
 function addSession(

@@ -15,6 +15,7 @@ import {
 import type { AgentSummary, ContentPart } from '@cairn/protocol'
 import { AgentAvatar } from '../agents/AgentAvatar.js'
 import { RestoreMarks, UndoTurnButton } from '../Checkpoints.js'
+import { ForkTurnButton } from '../ForkTurnButton.js'
 import { TurnChanges } from '../FileChanges.js'
 import { Markdown } from '../Markdown.js'
 import { useSessionStore } from '../store-context.js'
@@ -367,6 +368,7 @@ export const TurnActivityGroup = memo(function TurnActivityGroup({
 export function AssistantTurnTail({
   view,
   messageId,
+  runId,
   turnId,
   incomplete,
   isRootRun,
@@ -387,6 +389,7 @@ export function AssistantTurnTail({
 }: {
   readonly view: SessionView
   readonly messageId: string
+  readonly runId: string
   readonly turnId: string | undefined
   readonly incomplete: boolean
   readonly isRootRun: boolean
@@ -435,6 +438,7 @@ export function AssistantTurnTail({
                 turnCount={turnCount}
               />
               <UndoTurnButton view={view} turnId={turnId} />
+              <ForkTurnButton view={view} runId={runId} turnId={turnId} />
             </>
           )}
         </TurnActions>

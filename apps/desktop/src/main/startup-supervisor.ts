@@ -183,6 +183,7 @@ export function createStartupSupervisor(deps: StartupSupervisorDeps) {
     resolveShell: () => settings.shell(),
     // 命令沙箱（M5-04）：宿主用同一个策略与能力探测结果注册命令工具
     resolveSandbox: () => sandbox.hostInit(),
+    prepareSandboxNetworkAudit: (sessionId, runId) => sandbox.forCommands({ sessionId, runId }),
     // 检查点（M1-12b）：每个项目一个影子仓库，会话各用自己的引用
     resolveCheckpoints: (sessionId) => checkpointLocation(paths.checkpoints, storage, sessionId),
     resolveArtifactsDir: (sessionId) => artifacts.sessionDir(sessionId),

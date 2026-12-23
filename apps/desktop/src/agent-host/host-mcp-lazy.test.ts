@@ -195,6 +195,7 @@ describe('host-mcp-lazy & createAgentHost MCP lazy loading (M15-02)', () => {
 
     const searchDef = lazyRegistry.get(SEARCH_MCP_TOOLS_NAME)!
     await expect(searchDef.execute({ limit: 999 }, {} as never)).rejects.toThrow()
+    await expect(searchDef.execute({ query: 42 }, {} as never)).rejects.toThrow()
 
     // Executing search only searches within restrictedAgent's allowed MCP tools
     const res = await searchDef.execute({ query: 'tool' }, {} as never)

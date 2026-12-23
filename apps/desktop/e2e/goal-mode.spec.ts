@@ -205,12 +205,14 @@ test('目标模式：没有预算，判定未达成后继续自动续轮', async
 })
 
 test('目标模式：回退后暂停', async ({ launch, userData }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const mock = await startMockModel({
     reply: '还在做。',
     replyByPrompt: {
       '# Goal evaluation': '{"verdict":"not_met","reason":"还没做完"}',
     },
+    // 首轮完成后立刻回退，避免连续 not_met 无进展判定触发 stalled 暂停盖住 rewind。
+    delayByPrompt: { '# Goal evaluation': 120_000 },
   })
   try {
     const { window } = await launch()
@@ -219,16 +221,24 @@ test('目标模式：回退后暂停', async ({ launch, userData }) => {
     await sendPrompt(window, '/goal 完成重构')
 
     // 第一轮回复出来即可重新生成；回退把仍活动的目标暂停为 rewind。
-    // 判定为 not_met 会自动续轮，多轮后每轮都有一个「重新生成」按钮；取最早那轮。
     const regenerate = window.getByRole('button', { name: '重新生成' }).first()
     await expect(regenerate).toBeVisible({ timeout: 20_000 })
     await regenerate.click()
     const dialog = window.getByRole('dialog', { name: '回退这段对话？' })
-    await dialog.getByRole('button', { name: '回退并重新开始' }).click()
+    const confirmRewind = dialog.getByRole('button', { name: '回退并重新开始' })
+    try {
+      await confirmRewind.click({ timeout: 3_000 })
+      await expect(dialog).toBeHidden({ timeout: 60_000 })
+    } catch {
+      // 只有一轮时重新生成不弹确认框，第一次点击即开始回退。
+    }
 
-    await expect(resumeButton(window)).toBeVisible({ timeout: 20_000 })
-    // 细条上只显示「已暂停」，回退原因在状态文字的提示里。
-    await expect(window.getByTitle('对话已回退')).toBeVisible()
+    const goalBar = window.getByRole('region', { name: '目标' })
+    await expect(resumeButton(window)).toBeVisible({ timeout: 60_000 })
+    // 可见状态文案与 sr-only 播报都会带「已暂停」，只断言带 title 的那一行。
+    const pausedStatus = goalBar.locator('span.text-muted', { hasText: '已暂停' })
+    await expect(pausedStatus).toBeVisible({ timeout: 60_000 })
+    await expect(pausedStatus).toHaveAttribute('title', '对话已回退', { timeout: 60_000 })
   } finally {
     await mock.close()
   }

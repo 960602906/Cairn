@@ -266,6 +266,7 @@
   "message.collapse": "Show less",
   "message.copyUser": "Copy",
   "message.deleteTurn": "Delete this turn",
+  "message.forkTurn": "Fork from this turn",
   "message.deleteTurn.title": "Delete this turn?",
   "message.deleteTurn.description": "This message and the reply for this turn will be removed. Workspace files are not restored automatically.",
   "message.deleteTurn.confirm": "Delete",

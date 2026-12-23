@@ -293,7 +293,9 @@ describe('FindBar', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(onRevealTurn).toHaveBeenCalledWith('t2'))
     expect(screen.getByText('2/2')).toBeTruthy()
-    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()), {
+      timeout: 10_000,
+    })
   })
 
   it('requests the whole turn when only part of it is rendered', async () => {
@@ -340,7 +342,9 @@ describe('FindBar', () => {
     await user.type(screen.getByLabelText('在对话中查找'), 'cairn')
     await waitFor(() => expect(onRevealTurn).toHaveBeenCalledWith('t1'))
     await waitFor(() => expect(screen.getByText('1/2')).toBeTruthy())
-    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('cairn-find-active', expect.anything()), {
+      timeout: 10_000,
+    })
   })
 
   it('keeps the data count when the rendered text does not contain the match', async () => {

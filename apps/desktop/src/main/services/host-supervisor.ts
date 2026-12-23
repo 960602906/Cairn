@@ -579,6 +579,7 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         const artifactsDir = options.resolveArtifactsDir?.(sessionId)
         const secondaryRoots = options.resolveSecondaryRoots?.(sessionId)
         phase = 'host.init'
+        await options.prepareSandboxNetworkAudit?.(sessionId, init.runId)
         await endpoint.request(
           'host.init',
           {

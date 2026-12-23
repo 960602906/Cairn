@@ -1876,6 +1876,7 @@ describe('agent host', () => {
         [
           { checkpointId: 'cp1', reason: 'turn_start' },
           { checkpointId: 'cp2', reason: 'before_command' },
+          { checkpointId: 'cp3', reason: 'turn_end' },
         ],
       )
     })

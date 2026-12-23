@@ -266,6 +266,7 @@
   "message.collapse": "收起",
   "message.copyUser": "复制",
   "message.deleteTurn": "删除本轮",
+  "message.forkTurn": "从此轮创建分支",
   "message.deleteTurn.title": "删除这一轮？",
   "message.deleteTurn.description": "这条消息和本轮回复都会移除。工作区文件不会自动恢复。",
   "message.deleteTurn.confirm": "删除",

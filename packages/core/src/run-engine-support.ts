@@ -260,4 +260,6 @@ export interface TurnContext {
   stopBlocks?: number | undefined
   /** 正在退避等待时，提前结束等待（停止）。 */
   wake: (() => void) | undefined
+  /** 本轮以 `turn.completed` 正常结束（可在此后写 turn_end 检查点）。 */
+  completedOk: boolean
 }

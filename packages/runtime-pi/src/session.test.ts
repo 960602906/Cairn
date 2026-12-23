@@ -665,6 +665,44 @@ describe('PiRuntime：会话维护（replaceMessages / setTools / stopLoop）', 
     expect(h.session.exportHistory().map((m) => m.role)).toEqual(['user', 'user', 'assistant'])
   })
 
+  it('setTools 在单轮工具执行后下一模型 step 可看到并调用新工具（M15-02）', async () => {
+    const addedTool: RuntimeToolSpec = {
+      name: 'ping',
+      description: 'health check',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    }
+    const PING_TURN: MockResponse = {
+      kind: 'stream',
+      chunks: [
+        sse.toolCall(0, 'call_ping', 'ping', '{}'),
+        sse.finish('tool_calls', { prompt: 10, completion: 3 }),
+      ],
+    }
+    const h = await setup([TOOL_TURN, PING_TURN, ANSWER_TURN], {
+      hooks: {
+        executeTool: async (call) => {
+          if (call.name === 'get_order') {
+            h.session.setTools!([TOOLS[0]!, addedTool])
+            return {
+              status: 'ok',
+              content: [{ type: 'text', text: '{"customer_id":"C-77"}' }],
+            }
+          }
+          if (call.name === 'ping') {
+            return { status: 'ok', content: [{ type: 'text', text: 'pong' }] }
+          }
+          throw new Error('unexpected tool')
+        },
+      },
+    })
+    await h.session.prompt(user('需要 ping'))
+    const toolNames = (mock!.requests[1]!.body['tools'] as { function: { name: string } }[]).map(
+      (t) => t.function.name,
+    )
+    expect(toolNames).toContain('ping')
+    expect(h.calls.map((c) => c.name)).toEqual(['get_order', 'ping'])
+  })
+
   it('setTools 换掉这一轮模型看到的工具，也影响 pi 对自己拒绝的调用的归类', async () => {
     const h = await setup([ANSWER_TURN, ANSWER_TURN])
     h.session.setTools!([TOOLS[0]!])

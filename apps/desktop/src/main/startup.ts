@@ -151,6 +151,7 @@ const settings = createSettingsService({
   },
   onError: reportError,
 })
+const events = createSessionEventService({ storage, onListenerError: reportError })
 /**
  * 命令沙箱（M5-04）：启动时探测能力；默认不使用 OS 沙箱、授予网络、不可用时逐次询问。
  * 沙箱只覆盖 `run_command` / `start_command` 启动的进程树。Linux 使用随包的
@@ -160,10 +161,10 @@ const sandbox = createSandboxService({
   settings: () => settings.get(),
   identity: `${app.getName()}|${app.getPath('userData')}`,
   linuxSandboxPath,
+  events,
   onError: reportError,
 })
 void sandbox.capability().catch(reportError)
-const events = createSessionEventService({ storage, onListenerError: reportError })
 const sessionMessages = createStartupMessages({ storage, events })
 const inspect = createInspectService({
   storage,
@@ -253,7 +254,7 @@ const commandService = createCommandService({
     )
   },
   onError: reportError,
-  sandbox: () => sandbox.forCommands(),
+  sandbox: (audit) => sandbox.forCommands(audit),
 })
 /** 内嵌终端（ADR-0063）：用户自有 PTY，不经过沙箱，退出时结束全部终端。 */
 const terminalService = createTerminalService({
@@ -721,6 +722,7 @@ registerBeforeQuit({
   artifacts,
   briefs,
   commandService,
+  sandbox,
   compaction,
   disposeHost,
   gateway,

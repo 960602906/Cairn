@@ -91,6 +91,7 @@ export function registerBeforeQuit(deps: { readonly [key: string]: any }): void 
     artifacts,
     briefs,
     commandService,
+    sandbox,
     compaction,
     disposeHost,
     gateway,
@@ -133,7 +134,12 @@ export function registerBeforeQuit(deps: { readonly [key: string]: any }): void 
     safeMode.markCleanExit()
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, shutdownTimeoutMs))
     void Promise.race([
-      Promise.all([sessions.shutdown(), commandService.shutdown(), terminalService.shutdown()]),
+      Promise.all([
+        sessions.shutdown(),
+        commandService.shutdown(),
+        terminalService.shutdown(),
+        sandbox?.shutdown?.() ?? Promise.resolve(),
+      ]),
       timeout,
     ])
       .catch(reportError)

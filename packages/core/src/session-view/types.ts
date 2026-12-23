@@ -177,6 +177,8 @@ export interface TurnView {
    * `at` 为事件时间，界面据此与 `delayMs` 显示剩余等待。
    */
   readonly retry: RetryView | undefined
+  /** 本轮结束事件（`turn.completed` 等）的 seq，供分叉选取 `upToSeq`。 */
+  readonly endSeq?: number | undefined
 }
 
 export interface RetryView {
@@ -440,6 +442,8 @@ export interface SessionView {
    * 计入 `usage`，不更新这里。
    */
   readonly contextTokens: number | undefined
+  /** 已完成轮次的 `turn.completed` 事件 seq，按 turnId 索引（M15-05 分叉 upToSeq）。 */
+  readonly turnEndSeqs: Readonly<Record<string, number>>
   /** 检查点，按创建顺序（M2-08）。 */
   readonly checkpoints: readonly CheckpointView[]
   /** 恢复，按发生顺序（M2-08）。 */

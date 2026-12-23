@@ -77,6 +77,7 @@ function turn(partial: Partial<TurnContext> = {}): TurnContext {
     retryPending: undefined,
     repetitionLoop: false,
     wake: undefined,
+    completedOk: false,
     ...partial,
   }
 }

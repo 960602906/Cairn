@@ -863,11 +863,18 @@ describe('startHost', () => {
         },
       },
       unavailable: 'deny' as const,
+      proxyEnv: {
+        HTTP_PROXY: 'http://127.0.0.1:18001',
+        HTTPS_PROXY: 'http://127.0.0.1:18001',
+        NO_PROXY: 'localhost,127.0.0.1',
+      },
     }
     const resolveSandbox = vi.fn(async () => sandbox)
-    const { supervisor } = setup(host, { resolveSandbox })
+    const prepareSandboxNetworkAudit = vi.fn(async () => undefined)
+    const { supervisor } = setup(host, { resolveSandbox, prepareSandboxNetworkAudit })
     await supervisor.startHost(init)
     expect(resolveSandbox).toHaveBeenCalledTimes(1)
+    expect(prepareSandboxNetworkAudit).toHaveBeenCalledWith(init.sessionId, init.runId)
     expect(host.inits).toEqual([{ ...init, sandbox }])
 
     const none = fakeHost()

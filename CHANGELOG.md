@@ -5,22 +5,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- 修复工作空间列表中置顶项目的图钉被悬停时出现的「新建会话」按钮遮挡的问题：存在「新建会话」按钮时按两个右侧操作按钮预留宽度。
-  Fixed the pinned project pin badge in the workspace list being covered by the hover "new conversation" button: reserve room for both right-side action buttons when the new-conversation button is shown.
-
-- 修复改动列表与改动集审阅里「新文件 / 已删除」标记与长文件名重叠的问题：路径与标记放入可裁剪的弹性分组，长文件名在标记前截断。
-  Fixed the new-file/deleted badge overlapping long file names in the change list and change-set review: the path and badge now share a shrinkable, clipped flex group.
-
-- 修复 `read_file` 在显式传入覆盖整个文件的 `offset`/`limit`、或分段读取覆盖整个文件时未被记为完整读取，导致随后的 `edit_file`/`write_file` 被误判为未读取而拒绝、会话改动记录和顶栏改动文件数不显示的问题。
-  Fixed full-file reads via explicit `offset`/`limit` or segmented chunks not being recorded as a full read, which wrongly rejected later `edit_file`/`write_file` calls and left session change records and the header's changed-file count empty.
-
-- 修复从消息里的文件行号链接打开文件时整页布局被向上滚动的问题：文件预览只滚动自身到目标行，不再触发 `scrollIntoView` 带动外层容器；右侧标签条也只横向滚动自身，会话内查找定位与产物面板「定位到消息」同样只滚动对话列。
-  Opening a file at a line reference from a chat message no longer scrolls the whole layout upward: the file preview scrolls only its own container to the target line instead of calling `scrollIntoView`; the side-panel tab strip scrolls only itself horizontally, and in-chat find jumps plus artifact jump-to-message scroll only the chat column.
-
-## [0.2.8] - 2026-12-21
-
 ### Added
 
 - 双向远程审批与 IM 通道（ADR-0073，M16-03）：新增 `remote-approval-broker.ts`（256-bit 单次消费短期 `actionToken`、显式 `allowedSenderIds` 白名单鉴权、硬性权限天花板仅允许 `approve_once` / `deny` / `pause_goal` / `abort_run` / `nudge` 绝不生成永久规则或绕过不可覆盖守卫、桌面端一键紧急暂停 `channels.setRemotePaused`）及 Telegram（长轮询 + Inline Keyboard）、Slack（Socket Mode + Block Kit）、飞书（长连接交互卡片）零公网端口双向通道适配器。
@@ -31,6 +15,10 @@
 
 - 统一声明式插件包体系（Plugin Bundle，ADR-0072，M16-01）：新增 `cairn-plugin.json` 清单协议、迁移 `0050`（`plugin_bundles` / `project_plugin_overrides`）、只读原位挂载引擎 `plugin-bundle-service.ts`（拒绝符号链接逃逸、限制文件数/体积、按 `contentSha256` 门控可执行 Hooks/MCP 并在 1 字节改动后 fail-closed 暂停、安全模式全局暂停、卸载零残留），以及 `plugins.*` IPC 与 `PluginsSettings` 设置面板。
   Unified declarative Plugin Bundles (ADR-0072, M16-01): added `cairn-plugin.json` manifest schema, migration `0050` (`plugin_bundles` / `project_plugin_overrides`), read-only in-place mounting in `plugin-bundle-service.ts` (symlink/limit guards, `contentSha256` executable trust gating with fail-closed `hash_changed`, Safe Mode suspension, zero-residue uninstall), `plugins.*` RPCs, and `PluginsSettings` UI.
+
+## [0.2.9] - 2026-12-23
+
+### Added
 
 - 沙箱网络域名白名单（ADR-0071，M15-07）：扩展 `SandboxNetwork` 支持 `allowlist`、新增 `SandboxExecution.networkEnforcement` 与 `sandbox.network.blocked` 审计事件；在 `@cairn/core` 提供精确域名与前缀通配匹配器（拒绝 `*`、IP 字面量与后缀欺骗）及 `npm` / `pypi` / `github` / `crates` / `golang` 预设组；在主进程实现按需 `127.0.0.1:0` 本地 HTTP/CONNECT 代理（随机认证令牌、仅放行 80/443 端口与 DNS 私网/元数据 SSRF 拦截），并在 macOS Seatbelt 联动回环端口强约束、在 Linux/Windows 上如实上报 `proxy-env-only`，设置页支持预设组与自定义域名配置。
   Sandbox network domain allowlist (ADR-0071, M15-07): extended `SandboxNetwork` with `allowlist`, added `SandboxExecution.networkEnforcement` and `sandbox.network.blocked`; added strict domain matcher and preset groups (`npm`, `pypi`, `github`, `crates`, `golang`) in `@cairn/core` rejecting `*`, IP literals, and suffix spoofing; built an on-demand `127.0.0.1:0` local HTTP/CONNECT proxy with random auth token, port 80/443 restriction, and DNS SSRF guard; enforced loopback-only proxy outbound in macOS Seatbelt while honestly reporting `proxy-env-only` on Linux/Windows; added preset toggles and custom domain configuration in Settings → Sandbox.
@@ -52,6 +40,33 @@
 
 - 无污染旁路提问与思考强度快捷指令（M15-01）：新增 `/btw [问题]` 斜杠指令与 `SideQuestionPopover` 浮层，基于当前会话有界只读快照调用辅助模型执行单轮无工具问答，支持主会话运行中随时提问、取消与一键复制，不写入主对话事件日志也不占用主上下文窗口（仅计入 `auxiliary: true` 辅助用量）；同步新增 `/effort <low|medium|high>` 思考强度快捷指令别名。
   Ephemeral side questions and effort shortcut (M15-01): added `/btw [question]` and `SideQuestionPopover` above the composer to answer single-shot questions from a bounded read-only session snapshot via the auxiliary model—usable even while a turn is running, with cancel and copy support, zero main conversation event writes, and zero context-ring growth (counted only as `auxiliary: true` usage); also added `/effort <low|medium|high>` as a quick thinking-level command.
+
+### Fixed
+
+- 修复工作空间列表中置顶项目的图钉被悬停时出现的「新建会话」按钮遮挡的问题：存在「新建会话」按钮时按两个右侧操作按钮预留宽度。
+  Fixed the pinned project pin badge in the workspace list being covered by the hover "new conversation" button: reserve room for both right-side action buttons when the new-conversation button is shown.
+
+- 修复改动列表与改动集审阅里「新文件 / 已删除」标记与长文件名重叠的问题：路径与标记放入可裁剪的弹性分组，长文件名在标记前截断。
+  Fixed the new-file/deleted badge overlapping long file names in the change list and change-set review: the path and badge now share a shrinkable, clipped flex group.
+
+- 修复 `read_file` 在显式传入覆盖整个文件的 `offset`/`limit`、或分段读取覆盖整个文件时未被记为完整读取，导致随后的 `edit_file`/`write_file` 被误判为未读取而拒绝、会话改动记录和顶栏改动文件数不显示的问题。
+  Fixed full-file reads via explicit `offset`/`limit` or segmented chunks not being recorded as a full read, which wrongly rejected later `edit_file`/`write_file` calls and left session change records and the header's changed-file count empty.
+
+- 修复从消息里的文件行号链接打开文件时整页布局被向上滚动的问题：文件预览只滚动自身到目标行，不再触发 `scrollIntoView` 带动外层容器；右侧标签条也只横向滚动自身，会话内查找定位与产物面板「定位到消息」同样只滚动对话列。
+  Opening a file at a line reference from a chat message no longer scrolls the whole layout upward: the file preview scrolls only its own container to the target line instead of calling `scrollIntoView`; the side-panel tab strip scrolls only itself horizontally, and in-chat find jumps plus artifact jump-to-message scroll only the chat column.
+
+- 降低渲染进程内存占用（#606）：侧栏不再在空闲时预取所有会话的完整视图，改为悬停单个会话时预取；会话视图缓存改为 LRU，最多保留最近打开的 3 个会话，切换、取消选择或订阅结束后释放其余缓存视图。
+  Reduced renderer memory usage (#606): the sidebar no longer prefetches full views of every session while idle and instead prefetches a single session on hover; the session view cache is now an LRU keeping up to 3 recently opened sessions, releasing other cached views on session switch, deselect, or when a watch subscription ends.
+
+- 修复聊天消息中超长 URL 与无空格长字符串（百分号编码链接、路径、令牌）超出消息气泡或面板边界的问题（#610）：用户消息、助手 Markdown、思考正文、压缩摘要、工具错误、计划详情、PR 评论、记忆卡片与输入框高亮中的长字符串在容器内换行，链接保持可点击与原有样式。
+  Fixed very long URLs and unbroken strings (percent-encoded links, paths, tokens) in chat messages overflowing message bubbles or panels (#610): long strings wrap inside their container in user messages, assistant Markdown, thinking body, compaction summaries, tool errors, plan details, PR comments, memory cards, and the composer highlight, while links stay clickable with their existing styling.
+
+- M15 实测缺陷修复（#612）：MCP 懒加载的工具在同一轮的下一步即可被模型看到并调用；会话分支按轮次结束检查点解析分叉时的文件状态，并在助手轮次悬停操作栏新增「从此轮创建分支」；沙箱域名白名单本地代理接入命令执行与网络拦截审计事件；zh-CN 界面下智能守护审批分类器的风险理由按界面语言显示。
+  M15 fixes from real-app testing (#612): lazily loaded MCP tools become visible and callable on the next step of the same turn; session forks resolve the file state at the fork point from turn-end checkpoints, and the assistant turn hover bar gains “Fork from this turn”; the sandbox domain allowlist local proxy is wired into command execution and blocked-network audit events; Smart Auto classifier risk reasons follow the UI language under zh-CN.
+
+## [0.2.8] - 2026-12-21
+
+### Added
 
 - 确定性生命周期 Hooks 增强（M14 H-01～H-06）：新增 `stop`（轮次结束门禁，支持有限次续跑与硬上限 3 次熔断）与 `sessionStart`（首轮环境摘要注入，上限 4 KB）事件，兼容按事件分组配置与结构化 `matcher`；项目级 `.cairn/hooks.json` 升级为逐文件 SHA-256 哈希信任（迁移 `0047`），任意 1 字节改动即失效并在会话顶部弹出只读审查横幅；新增 `hook.started` / `hook.finished` 会话事件、工具时间线紧凑执行徽章与「设置 → 生命周期 Hooks」管理与试运行面板；写后 Hook 修改文件时同步刷新会话文件指纹。
   Deterministic lifecycle hooks enhancements (M14 H-01–H-06): added `stop` (pre-completion gate with bounded continuation and hard cap of 3) and `sessionStart` (first-turn summary injection capped at 4 KB) events, supporting versioned event-map configs and structured matchers; project `.cairn/hooks.json` now requires per-file SHA-256 hash trust (migration `0047`), invalidating on any single-byte edit with a read-only review banner in chat; added `hook.started` / `hook.finished` events, compact tool-timeline badges, a Settings → Lifecycle Hooks management & test-run panel, and `SessionFileState` fingerprint sync after post-tool edits.
@@ -1531,7 +1546,8 @@ Beta 版本。Windows x64、macOS arm64/x64 与 Linux x64 的发布产物需通�
 - 单实例锁在打开数据库之前获取，避免两个实例同时写入。
 - 诊断包导出前统一脱敏用户目录、API Key 与令牌。
 
-[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/960602906/Cairn/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/960602906/Cairn/releases/tag/v0.2.9
 [0.2.8]: https://github.com/960602906/Cairn/releases/tag/v0.2.8
 [0.2.7]: https://github.com/960602906/Cairn/releases/tag/v0.2.7
 [0.2.6]: https://github.com/960602906/Cairn/releases/tag/v0.2.6
