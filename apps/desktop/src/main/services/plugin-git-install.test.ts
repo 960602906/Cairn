@@ -61,6 +61,24 @@ describe('plugin-git-install cache cleanup', () => {
     expect(pluginGitSourceRefOf({ repoUrl: 'https://x.git', ref: 'main' })).toContain('main')
   })
 
+  it('replaces an existing destination and ignores missing cache entries', () => {
+    const cacheRoot = root()
+    const fromDir = join(cacheRoot, pluginCacheDirName('old.id'))
+    const toDir = join(cacheRoot, pluginCacheDirName('new.id'))
+    mkdirSync(join(fromDir, 'repo'), { recursive: true })
+    writeFileSync(join(fromDir, 'repo', 'marker.txt'), 'fresh')
+    mkdirSync(toDir, { recursive: true })
+    writeFileSync(join(toDir, 'stale.txt'), 'stale')
+    migratePluginCacheDir(cacheRoot, 'old.id', 'new.id')
+    expect(existsSync(join(toDir, 'repo', 'marker.txt'))).toBe(true)
+    expect(existsSync(join(toDir, 'stale.txt'))).toBe(false)
+    expect(existsSync(fromDir)).toBe(false)
+    const missing = join(cacheRoot, 'ghost', 'repo')
+    expect(managedPluginCacheEntryDir(cacheRoot, missing)).toBe(join(cacheRoot, 'ghost'))
+    removePluginCacheDir(cacheRoot, missing)
+    expect(existsSync(join(cacheRoot, 'ghost'))).toBe(false)
+  })
+
   it('migrates cache directory from checkout id to manifest id', () => {
     const cacheRoot = root()
     const from = 'deadbeef01234567'

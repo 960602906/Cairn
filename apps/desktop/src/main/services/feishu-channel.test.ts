@@ -101,5 +101,18 @@ describe('feishu-channel (M16-03)', () => {
     expect(broker.handleAction).toHaveBeenCalledWith(
       expect.objectContaining({ senderId: 'ou_1', feedback: 'ok' }),
     )
+    await handleFeishuCardAction({
+      channelId: 'ch-fs',
+      event: {
+        operator: { open_id: 'ou_1' },
+        action: {
+          value: { action: 'deny', approvalId: 'ap-2', token: 'tok-2' },
+        },
+      },
+      broker,
+    })
+    expect(broker.handleAction).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ feedback: expect.anything() }),
+    )
   })
 })

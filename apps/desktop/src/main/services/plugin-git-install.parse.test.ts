@@ -136,6 +136,53 @@ describe('materializePluginGitCheckout', () => {
     expect(existsSync(join(out.pluginRoot, 'cairn-plugin.json'))).toBe(true)
   })
 
+  it('reports empty stderr, generic errors, and non-Error throws as clone failures', async () => {
+    const cacheRoot = root()
+    await expect(
+      materializePluginGitCheckout({
+        git: gitRunner(async () => ({
+          code: 2,
+          stdout: Buffer.from(''),
+          stderr: ' \n ',
+        })),
+        cacheRoot,
+        pluginId: 'empty-stderr',
+        source: { repoUrl: 'https://x.git', ref: 'main' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'plugins.clone_failed',
+      params: { reason: 'git exited with 2' },
+    })
+
+    await expect(
+      materializePluginGitCheckout({
+        git: gitRunner(async () => {
+          throw new Error('unexpected clone error')
+        }),
+        cacheRoot,
+        pluginId: 'generic-error',
+        source: { repoUrl: 'https://x.git', ref: 'main' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'plugins.clone_failed',
+      params: { reason: 'unexpected clone error' },
+    })
+
+    await expect(
+      materializePluginGitCheckout({
+        git: gitRunner(async () => {
+          throw 'string failure'
+        }),
+        cacheRoot,
+        pluginId: 'string-error',
+        source: { repoUrl: 'https://x.git', ref: 'main' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'plugins.clone_failed',
+      params: { reason: 'string failure' },
+    })
+  })
+
   it('rejects missing subpaths', async () => {
     const cacheRoot = root()
     await expect(

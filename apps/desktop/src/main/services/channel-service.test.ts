@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openSqliteStorage } from '@cairn/storage'
-import { createChannelService, sanitizeChannelPayload } from './channel-service.js'
+import {
+  createChannelService,
+  sanitizeChannelPayload,
+  type ChannelSendAdapter,
+} from './channel-service.js'
 import { deliverWebhook, signWebhookPayload } from './webhook-channel.js'
 
 describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
@@ -355,5 +359,82 @@ describe('channel-service & webhook-channel (ADR-0073, M16-02)', () => {
     expect(mem.notificationChannels.list()).toHaveLength(1)
     mem.notificationChannels.remove('m-ch-1')
     expect(mem.notificationChannels.list()).toEqual([])
+  })
+
+  it('covers missing webhook endpoints, throwing credentials, direct delivery, and the delivery cap', async () => {
+    const { createMemoryStorage } = await import('@cairn/storage')
+    const storage = createMemoryStorage()
+    storage.notificationChannels.upsert({
+      channelId: 'webhook-no-url',
+      type: 'webhook',
+      name: 'No URL',
+      enabled: true,
+      events: ['goal.completed'],
+    })
+    let safeMode = false
+    const adapter = vi.fn<ChannelSendAdapter>(async () => ({ ok: true as const, statusCode: 200 }))
+    const service = createChannelService({
+      storage,
+      isSafeMode: () => safeMode,
+      credentials: {
+        resolve: async () => {
+          throw new Error('credential store unavailable')
+        },
+      },
+      adapters: { telegram: adapter },
+    })
+
+    const missingEndpoint = await service.test('webhook-no-url')
+    expect(missingEndpoint.delivery).toMatchObject({
+      ok: false,
+      error: 'Missing webhook endpointUrl',
+    })
+
+    const { channel } = service.upsert({
+      type: 'telegram',
+      name: 'Telegram',
+      enabled: true,
+      events: ['approval.requested'],
+      secretRef: 'missing-secret',
+    })
+    const [notified] = await service.notify({
+      eventType: 'approval.requested',
+      summary: 'approval',
+      ts: 1,
+    })
+    expect(notified).toMatchObject({ ok: true, statusCode: 200 })
+    expect(adapter.mock.calls[0]?.[0].secret).toBeUndefined()
+
+    const direct = await service.deliver(channel.channelId, {
+      eventType: 'schedule.finished',
+      summary: 'direct',
+      ts: 2,
+    })
+    expect(direct.ok).toBe(true)
+    await expect(
+      service.deliver('missing-channel', {
+        eventType: 'schedule.finished',
+        summary: 'direct',
+        ts: 3,
+      }),
+    ).rejects.toThrow(/channels\.not_found/)
+
+    for (let index = 0; index < 25; index += 1) {
+      await service.deliver(channel.channelId, {
+        eventType: 'schedule.finished',
+        summary: `burst ${index}`,
+        ts: 4 + index,
+      })
+    }
+    expect(service.list().recentDeliveries).toHaveLength(20)
+
+    safeMode = true
+    await expect(
+      service.deliver(channel.channelId, {
+        eventType: 'schedule.finished',
+        summary: 'paused',
+        ts: 99,
+      }),
+    ).rejects.toThrow(/channels\.safe_mode_disabled/)
   })
 })

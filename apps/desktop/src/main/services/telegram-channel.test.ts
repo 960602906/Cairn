@@ -49,6 +49,19 @@ describe('telegram-channel (M16-03)', () => {
     expect(body.reply_markup.inline_keyboard[0]).toHaveLength(3)
   })
 
+  it('falls back to the public Bot API host when no endpoint is configured', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue({ ok: true, status: 200 } as Response)
+    await sendTelegramNotification({
+      channel: channel({ endpointUrl: undefined }),
+      botToken: 'bot-1',
+      payload: { eventType: 'run.failed', summary: 'x', ts: 1 },
+      fetchImpl,
+    })
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(
+      'https://api.telegram.org/botbot-1/sendMessage',
+    )
+  })
+
   it('surfaces HTTP failures from the Telegram API', async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
@@ -108,6 +121,14 @@ describe('telegram-channel (M16-03)', () => {
         {
           update_id: 3,
           callback_query: {
+            id: 'cq-missing',
+            from: { id: 9 },
+            data: JSON.stringify({ a: 'deny', id: 'ap-missing' }),
+          },
+        },
+        {
+          update_id: 4,
+          callback_query: {
             id: 'cq2',
             from: { id: 9 },
             data: buildTelegramCallbackData('deny', 'ap-9', 'tok-9'),
@@ -116,7 +137,7 @@ describe('telegram-channel (M16-03)', () => {
       ],
       broker,
     })
-    expect(offset).toBe(4)
+    expect(offset).toBe(5)
     expect(broker.handleAction).toHaveBeenCalledTimes(1)
   })
 })

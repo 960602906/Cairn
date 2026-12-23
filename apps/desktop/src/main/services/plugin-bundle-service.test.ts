@@ -402,6 +402,106 @@ describe('plugin-bundle-service (ADR-0072, M16-01)', () => {
     expect(mergedCatalog.plugins.map((p) => p.id).sort()).toEqual(['cairn-starter', 'custom.extra'])
   })
 
+  it('handles missing hooks/mcp contributions, non-array hooks, and preserves trustedSha256 on reinstall', async () => {
+    const dir = makeDir('cairn-plugin-hooks-edge-')
+    writeFileSync(
+      join(dir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.edge',
+        version: '1.0.0',
+        name: 'Edge',
+        contributes: {
+          hooks: './missing-hooks.json',
+          mcp: './missing-mcp.json',
+        },
+      }),
+    )
+    const storage = createMemoryStorage()
+    const service = createPluginBundleService({ storage })
+    const { plugin } = await service.install({ sourceType: 'local', sourceRef: dir })
+    expect(plugin.capabilities.hookCommands).toEqual([])
+    expect(plugin.capabilities.mcpServers).toEqual([])
+    expect(plugin.trustState).toBe('text_only')
+
+    writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks: 'not-a-list' }))
+    writeFileSync(
+      join(dir, 'mcp.json'),
+      JSON.stringify({ mcpServers: { docs: { command: 'node' } } }),
+    )
+    writeFileSync(
+      join(dir, 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.edge',
+        version: '1.0.0',
+        name: 'Edge',
+        contributes: { hooks: './hooks.json', mcp: './mcp.json' },
+      }),
+    )
+    const executable = await service.install({ sourceType: 'local', sourceRef: dir })
+    expect(executable.plugin.capabilities.hookCommands).toEqual([])
+    expect(executable.plugin.capabilities.mcpServers).toEqual(['docs'])
+    expect(executable.plugin.trustState).toBe('untrusted')
+    service.trust({ pluginId: 'acme.edge', contentSha256: executable.plugin.contentSha256 })
+    const reinstalled = await service.install({ sourceType: 'local', sourceRef: dir })
+    expect(reinstalled.plugin.trustState).toBe('trusted')
+    expect(reinstalled.plugin.trustedSha256).toBe(executable.plugin.contentSha256)
+  })
+
+  it('persists a configured catalog URL and installs catalog entries with a subpath', async () => {
+    let configured: string | undefined
+    const cacheRoot = makeDir('cairn-plugin-cache-')
+    const template = makeDir('cairn-plugin-template-')
+    mkdirSync(join(template, 'plugins', 'kit'), { recursive: true })
+    writeFileSync(
+      join(template, 'plugins', 'kit', 'cairn-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acme.subpath',
+        version: '1.0.0',
+        name: 'Subpath Kit',
+      }),
+    )
+    const git = {
+      binary: 'git',
+      run: vi.fn(async (args: readonly string[], opts?: { cwd?: string }) => {
+        if (args[0] === 'clone' && opts?.cwd) cpSync(template, opts.cwd, { recursive: true })
+        return { code: 0, stderr: '', stdout: Buffer.from('') }
+      }),
+    }
+    const service = createPluginBundleService({
+      storage: createMemoryStorage(),
+      cacheRoot,
+      git,
+      getCatalogUrl: () => configured,
+      setCatalogUrl: (url) => {
+        configured = url
+      },
+    })
+    expect(
+      service.setCatalogUrl({ catalogUrl: ' https://example.com/catalog.json ' }),
+    ).toMatchObject({
+      ok: true,
+      catalogUrl: 'https://example.com/catalog.json',
+      configuredCatalogUrl: 'https://example.com/catalog.json',
+    })
+    expect(configured).toBe('https://example.com/catalog.json')
+
+    const { plugin } = await service.installCatalogEntry({
+      entry: {
+        id: 'acme.subpath',
+        name: 'Subpath Kit',
+        description: '',
+        version: '1.0.0',
+        repoUrl: 'https://github.com/acme/subpath.git',
+        ref: 'main',
+        subpath: 'plugins/kit',
+      },
+    })
+    expect(plugin.id).toBe('acme.subpath')
+  })
+
   it('installs catalog entries via git cache and removes cache dir on uninstall', async () => {
     const cacheRoot = makeDir('cairn-plugin-cache-')
     const template = makeDir('cairn-plugin-template-')

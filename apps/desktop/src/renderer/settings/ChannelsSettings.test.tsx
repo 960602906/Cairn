@@ -630,6 +630,8 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
       events: ['run.failed'],
       endpointUrl: 'https://x',
       secretRef: 'channel-ch-off',
+      allowedSenderIds: ['u1'],
+      projectIds: ['p1'],
       createdAt: 1,
       updatedAt: 1,
     }
@@ -662,5 +664,92 @@ describe('ChannelsSettings (ADR-0073, M16-02)', () => {
         expect.objectContaining({ enabled: true }),
       )
     })
+  })
+
+  it('handles a disappearing client and covers bidirectional and empty-event saves', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => 'ch-new' })
+    vi.resetModules()
+    let current: MainApi | undefined
+    vi.doMock('../api.js', () => ({ getMainApi: () => current }))
+    try {
+      const { ChannelsSettings: DynamicChannels } = await import('./ChannelsSettings.js')
+      const channel: ChannelConfig = {
+        channelId: 'ch-live',
+        type: 'telegram',
+        name: 'TG',
+        enabled: true,
+        events: ['schedule.finished'],
+        secretRef: 'channel-ch-live',
+        allowedSenderIds: ['1'],
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      const upserts: Array<Record<string, unknown>> = []
+      const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+        if (method === 'channels.list') {
+          return { safeMode: false, channels: [channel], recentDeliveries: [] }
+        }
+        if (method === 'channels.remoteStatus') return { paused: false, activeTokens: 1 }
+        if (method === 'channels.upsert') {
+          upserts.push(params)
+          return { channel: { ...channel, ...params } }
+        }
+        if (method === 'credentials.set') return { ok: true }
+        if (method === 'channels.setRemotePaused') return { paused: true, activeTokens: 0 }
+        return {}
+      })
+      const client: MainApi = { request } as unknown as MainApi
+      current = client
+      render(
+        <I18nextProvider i18n={createI18n('zh-CN')}>
+          <DynamicChannels />
+        </I18nextProvider>,
+      )
+      await waitFor(() => {
+        expect(screen.getByTestId('channel-row-ch-live')).toBeTruthy()
+      })
+      const callsBefore = request.mock.calls.length
+      current = undefined
+      fireEvent.click(screen.getByRole('switch', { name: '启用' }))
+      fireEvent.click(screen.getByRole('button', { name: '测试发送' }))
+      fireEvent.click(screen.getByRole('button', { name: '删除通道' }))
+      fireEvent.click(screen.getByRole('button', { name: '暂停所有远程控制' }))
+      expect(request.mock.calls.length).toBe(callsBefore)
+
+      fireEvent.click(screen.getByRole('button', { name: '新增通道' }))
+      fireEvent.click(screen.getByRole('tab', { name: 'Telegram' }))
+      fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'New TG' } })
+      fireEvent.change(screen.getByLabelText('Bot Token 或密钥'), { target: { value: 'tok' } })
+      fireEvent.click(screen.getByRole('button', { name: '保存通道' }))
+      expect(screen.getByLabelText('通道名称')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+      current = client
+      fireEvent.click(screen.getByRole('button', { name: '新增通道' }))
+      fireEvent.click(screen.getByRole('tab', { name: 'Telegram' }))
+      fireEvent.click(screen.getByRole('button', { name: '审批请求' }))
+      fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'Bi TG' } })
+      fireEvent.change(screen.getByLabelText('Bot Token 或密钥'), { target: { value: 'tok' } })
+      fireEvent.click(screen.getByRole('button', { name: '保存通道' }))
+      await waitFor(() => {
+        expect(upserts).toHaveLength(1)
+      })
+      expect(upserts[0]?.['events']).toEqual(['schedule.finished', 'approval.requested'])
+
+      fireEvent.click(screen.getByRole('button', { name: '新增通道' }))
+      fireEvent.click(screen.getByRole('tab', { name: 'Telegram' }))
+      fireEvent.click(screen.getByRole('button', { name: '审批请求' }))
+      fireEvent.click(screen.getByRole('button', { name: '定时任务完成' }))
+      fireEvent.change(screen.getByLabelText('通道名称'), { target: { value: 'Empty TG' } })
+      fireEvent.change(screen.getByLabelText('Bot Token 或密钥'), { target: { value: 'tok' } })
+      fireEvent.click(screen.getByRole('button', { name: '保存通道' }))
+      await waitFor(() => {
+        expect(upserts).toHaveLength(2)
+      })
+      expect(upserts[1]?.['events']).toEqual(['approval.requested', 'schedule.finished'])
+    } finally {
+      vi.doUnmock('../api.js')
+      vi.resetModules()
+    }
   })
 })

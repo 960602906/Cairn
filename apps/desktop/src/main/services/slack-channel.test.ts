@@ -109,6 +109,20 @@ describe('slack-channel (M16-03)', () => {
     })
     expect(badJson.result).toBeUndefined()
 
+    const incomplete = await handleSlackSocketEvent({
+      channelId: 'ch-slack',
+      envelope: {
+        envelope_id: 'env-incomplete',
+        type: 'interactive',
+        payload: {
+          user: { id: 'U1' },
+          actions: [{ action_id: 'deny', value: JSON.stringify({ id: 'ap-only' }) }],
+        },
+      },
+      broker,
+    })
+    expect(incomplete.result).toBeUndefined()
+
     await handleSlackSocketEvent({
       channelId: 'ch-slack',
       envelope: {

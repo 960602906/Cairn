@@ -147,6 +147,7 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
+    fireEvent.click(screen.getByRole('button', { name: '展开贡献列表' }))
     fireEvent.click(screen.getByRole('button', { name: '卸载' }))
     await waitFor(() => {
       expect(screen.getByText('暂未安装任何插件包。')).toBeTruthy()
@@ -480,6 +481,11 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     await waitFor(() => {
       expect(screen.getByText('Exec Kit')).toBeTruthy()
     })
+    fireEvent.click(screen.getByRole('button', { name: '纯文本' }))
+    await waitFor(() => {
+      expect(screen.queryByText('Exec Kit')).toBeNull()
+      expect(screen.getByText('Cairn Starter')).toBeTruthy()
+    })
     fireEvent.click(screen.getByRole('button', { name: '含可执行能力' }))
     await waitFor(() => {
       expect(screen.queryByText('Cairn Starter')).toBeNull()
@@ -489,5 +495,133 @@ describe('PluginsSettings (ADR-0072, M16-01)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
     })
+  })
+
+  it('renders without a preload bridge client', async () => {
+    Reflect.deleteProperty(window, 'cairn')
+    const store = createSessionStore({
+      ready: async () => undefined,
+      request: vi.fn(),
+      on: () => () => undefined,
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <PluginsSettings />
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    expect(screen.getByText('插件市场')).toBeTruthy()
+    expect(screen.getByText('暂未安装任何插件包。')).toBeTruthy()
+  })
+
+  it('handles a disappearing client and renders subpath git sources', async () => {
+    const basePlugin = {
+      version: '1.0.0',
+      description: '',
+      sourceType: 'git' as const,
+      installPath: '/p',
+      contentSha256: HASH,
+      enabledGlobal: true,
+      installedAt: 1,
+      updatedAt: 1,
+      capabilities: {
+        skills: [],
+        rules: [],
+        commands: [],
+        agents: [],
+        hookCommands: ['lint'],
+        mcpServers: [],
+        hasExecutable: true,
+      },
+    }
+    const plugins: PluginBundleSummary[] = [
+      {
+        ...basePlugin,
+        id: 'acme.untrusted',
+        name: 'Untrusted',
+        trustState: 'untrusted',
+        sourceRef: JSON.stringify({
+          repoUrl: 'https://github.com/acme/mono.git',
+          ref: 'v1',
+          subpath: 'plugins/kit',
+        }),
+      },
+      {
+        ...basePlugin,
+        id: 'acme.trusted',
+        name: 'Trusted',
+        trustState: 'trusted',
+        trustedSha256: HASH,
+        sourceRef: JSON.stringify({ repoUrl: 'https://github.com/acme/trusted.git', ref: 'main' }),
+      },
+    ]
+    const request = vi.fn(async (method: string, _params: unknown) => {
+      if (method === 'plugins.list') return { safeMode: false, plugins }
+      if (method === 'plugins.fetchCatalog') {
+        return { catalog: { schemaVersion: 1, plugins: [catalogEntry] } }
+      }
+      return {}
+    })
+    Object.defineProperty(window, 'cairn', {
+      configurable: true,
+      writable: true,
+      value: {
+        ready: async () => ({ ok: true, result: undefined }),
+        request: async (method: string, params: unknown) => ({
+          ok: true,
+          result: await request(method, params),
+        }),
+        on: () => () => undefined,
+      },
+    })
+    try {
+      const store = createSessionStore({
+        ready: async () => undefined,
+        request: request as unknown as MainApi['request'],
+        on: () => () => undefined,
+      })
+      store.setState({
+        activeSessionId: 's-other',
+        projects: [{ projectId: 'p-demo', name: 'Demo', path: '/demo', createdAt: 1 }],
+        sessions: [
+          {
+            sessionId: 's-other',
+            projectPath: '/somewhere-else',
+            title: 'Other',
+            status: 'idle',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      })
+      render(
+        <I18nextProvider i18n={createI18n('zh-CN')}>
+          <SessionStoreProvider store={store}>
+            <PluginsSettings />
+          </SessionStoreProvider>
+        </I18nextProvider>,
+      )
+      await waitFor(() => {
+        expect(screen.getByTestId('plugin-row-acme.untrusted')).toBeTruthy()
+      })
+      await waitFor(() => {
+        expect(screen.getByText(/plugins\/kit/)).toBeTruthy()
+      })
+      expect(request).toHaveBeenCalledWith('plugins.list', { projectId: 'p-demo' })
+
+      Reflect.deleteProperty(window, 'cairn')
+      fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+      fireEvent.click(screen.getAllByRole('button', { name: '安装' })[0]!)
+      fireEvent.click(screen.getAllByRole('switch', { name: '停用' })[0]!)
+      fireEvent.click(screen.getByRole('button', { name: '审查并信任' }))
+      fireEvent.click(screen.getByRole('button', { name: '撤销信任' }))
+      fireEvent.click(screen.getAllByRole('button', { name: '展开贡献列表' })[0]!)
+      fireEvent.click(screen.getByRole('switch', { name: '在当前项目启用' }))
+      fireEvent.click(screen.getAllByRole('button', { name: '卸载' })[0]!)
+      expect(screen.getByTestId('plugin-row-acme.untrusted')).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(window, 'cairn')
+    }
   })
 })

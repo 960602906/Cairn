@@ -16,6 +16,11 @@ describe('plugin-bundle pure helpers (ADR-0072, M16-01)', () => {
     expect(validatePluginRelativePath('../escape')).toBeUndefined()
     expect(validatePluginRelativePath('/etc/passwd')).toBeUndefined()
     expect(validatePluginRelativePath('C:\\evil')).toBeUndefined()
+    expect(validatePluginRelativePath('')).toBeUndefined()
+    expect(validatePluginRelativePath('bad\0path')).toBeUndefined()
+    expect(validatePluginRelativePath('\\rooted')).toBeUndefined()
+    expect(validatePluginRelativePath('.')).toBeUndefined()
+    expect(validatePluginRelativePath('a\\b')).toBe('a/b')
 
     const ok = validatePluginManifest({
       schemaVersion: 1,

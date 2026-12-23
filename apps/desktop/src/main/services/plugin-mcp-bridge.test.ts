@@ -148,6 +148,64 @@ describe('plugin-mcp-bridge (M16-01)', () => {
     expect(vi.mocked(manager.add).mock.calls.length).toBe(addCalls)
   })
 
+  it('skips disconnected servers and suffixes duplicate exposure names across plugins', async () => {
+    const rootA = mkdtempSync(join(tmpdir(), 'cairn-plugin-mcp-a-'))
+    const rootB = mkdtempSync(join(tmpdir(), 'cairn-plugin-mcp-b-'))
+    dirs.push(rootA, rootB)
+    for (const root of [rootA, rootB]) {
+      writeFileSync(
+        join(root, 'mcp.json'),
+        JSON.stringify({ mcpServers: { docs: { command: 'node' } } }),
+      )
+    }
+    let connected = true
+    const manager = {
+      get: vi.fn((serverId: string) =>
+        connected
+          ? {
+              serverId,
+              status: 'connected',
+              tools: [{ name: 'search', description: 'Search', inputSchema: { type: 'object' } }],
+            }
+          : { serverId, status: 'disconnected', tools: [] },
+      ),
+      add: vi.fn(),
+      remove: vi.fn(),
+      call: vi.fn(),
+    } as unknown as McpManager
+    const bridge = createPluginMcpBridge({ manager })
+    const bundleFor = (pluginId: string, installPath: string): ActivePluginBundle => ({
+      pluginId,
+      installPath,
+      executableAllowed: true,
+      capabilities: {
+        skills: [],
+        rules: [],
+        commands: [],
+        agents: [],
+        hookCommands: [],
+        mcpServers: ['docs'],
+        hasExecutable: true,
+      },
+      manifest: {
+        schemaVersion: 1,
+        id: pluginId,
+        version: '1',
+        name: pluginId,
+        description: pluginId,
+        contributes: { mcp: './mcp.json' },
+      },
+    })
+    await bridge.refresh([bundleFor('acme.one', rootA), bundleFor('acme.two', rootB)])
+    const names = bridge.exposures().map((item) => item.name)
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
+    expect(names.some((name) => name.endsWith('_2'))).toBe(true)
+
+    connected = false
+    expect(bridge.exposures()).toEqual([])
+  })
+
   it('falls back to the tool token when MCP tool names sanitize to empty', async () => {
     const manager = {
       get: vi.fn(() => ({

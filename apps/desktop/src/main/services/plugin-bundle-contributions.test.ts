@@ -808,6 +808,52 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     expect(loadPluginHooks([trusted])).toHaveLength(1)
   })
 
+  it('skips non-directory contribution paths, non-markdown files, oversized rules/mcp, and invalid mcp maps', () => {
+    const root = makeDir()
+    writeFileSync(join(root, 'not-a-dir.md'), '# File')
+    const base = bundle(root, true)
+    const fileContributions = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        contributes: {
+          commands: './not-a-dir.md',
+          rules: './not-a-dir.md',
+          agents: './not-a-dir.md',
+        },
+      },
+    }
+    expect(loadPluginSlashCommands([fileContributions])).toEqual([])
+    expect(loadPluginScopedRuleEntries([fileContributions])).toEqual([])
+    expect(loadPluginAgents([fileContributions])).toEqual([])
+
+    const skillsRoot = makeDir()
+    mkdirSync(join(skillsRoot, 'skills'))
+    writeFileSync(join(skillsRoot, 'skills', 'README.txt'), 'not markdown')
+    expect(listPluginSkillEntries(skillsRoot, './skills')).toEqual([])
+
+    const rulesRoot = makeDir()
+    mkdirSync(join(rulesRoot, 'rules'))
+    writeFileSync(join(rulesRoot, 'rules', 'huge.md'), `---\n---\n${'x'.repeat(17 * 1024)}`)
+    const oversizedRule = {
+      ...bundle(rulesRoot, false),
+      manifest: { ...bundle(rulesRoot, false).manifest, contributes: { rules: './rules' } },
+    }
+    expect(loadPluginScopedRuleEntries([oversizedRule])).toEqual([])
+
+    const mcpRoot = makeDir()
+    writeFileSync(join(mcpRoot, 'huge-mcp.json'), 'x'.repeat(257 * 1024))
+    writeFileSync(join(mcpRoot, 'empty-mcp.json'), JSON.stringify({ other: true }))
+    writeFileSync(join(mcpRoot, 'bad-map.json'), JSON.stringify({ servers: 'nope' }))
+    const mcpBundle = (mcp: string) => ({
+      ...bundle(mcpRoot, true),
+      manifest: { ...bundle(mcpRoot, true).manifest, contributes: { mcp } },
+    })
+    expect(loadPluginMcpSpecs([mcpBundle('./huge-mcp.json')])).toEqual([])
+    expect(loadPluginMcpSpecs([mcpBundle('./empty-mcp.json')])).toEqual([])
+    expect(loadPluginMcpSpecs([mcpBundle('./bad-map.json')])).toEqual([])
+  })
+
   it('skips symlinked agent definitions when loading plugin agents', () => {
     const root = makeDir()
     const agents = join(root, 'agents')
