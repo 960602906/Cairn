@@ -145,6 +145,9 @@ export function ScheduledTasksSettings() {
               task.spec.kind === 'once'
                 ? humanScheduleSummary(task, t, i18n.language, onceLabel(task.spec.at))
                 : humanScheduleSummary(task, t, i18n.language)
+            const recentDetail = task.recentRuns?.[0]?.detail
+            const recentDetailLabel =
+              recentDetail === 'missed' ? t('scheduled.runMissed') : recentDetail
             return (
               <div
                 key={task.taskId}
@@ -167,17 +170,17 @@ export function ScheduledTasksSettings() {
                     <span className="mr-1 inline-block size-1.5 rounded-full bg-current align-middle" />
                   )}
                   {statusLabel(task)}
-                  {task.recentRuns?.[0]?.detail !== undefined &&
-                    task.recentRuns[0].detail !== '' &&
+                  {recentDetailLabel !== undefined &&
+                    recentDetailLabel !== '' &&
                     (task.lastStatus === 'failed' ||
                       task.lastStatus === 'error' ||
                       task.lastStatus === 'aborted' ||
                       task.lastStatus === 'skipped') && (
                       <span
                         className="mt-0.5 block truncate text-note text-muted"
-                        title={task.recentRuns[0].detail}
+                        title={recentDetailLabel}
                       >
-                        {task.recentRuns[0].detail}
+                        {recentDetailLabel}
                       </span>
                     )}
                 </p>

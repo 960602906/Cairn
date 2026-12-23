@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 定时任务错过的 Cron 触发现在会在重新打开应用后记录为「已跳过」，并提示用户可手动运行；仍不会在启动时自动补跑无人值守任务。
+  Missed cron triggers are now recorded as skipped after reopening Cairn, with a prompt that users can run the task manually; unattended tasks are still never caught up automatically.
+
 ### Added
 
 - 双向远程审批与 IM 通道（ADR-0073，M16-03）：新增 `remote-approval-broker.ts`（256-bit 单次消费短期 `actionToken`、显式 `allowedSenderIds` 白名单鉴权、硬性权限天花板仅允许 `approve_once` / `deny` / `pause_goal` / `abort_run` / `nudge` 绝不生成永久规则或绕过不可覆盖守卫、桌面端一键紧急暂停 `channels.setRemotePaused`）及 Telegram（长轮询 + Inline Keyboard）、Slack（Socket Mode + Block Kit）、飞书（长连接交互卡片）零公网端口双向通道适配器。
