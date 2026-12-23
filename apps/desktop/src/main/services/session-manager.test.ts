@@ -199,6 +199,48 @@ describe('create and list', () => {
     expect(manager.list({ includeArchived: true }).sessions).toHaveLength(2)
   })
 
+  it('exposes attention reasons for approvals, questions and pending plans', () => {
+    const pendingApprovals = new Set<string>()
+    const pendingQuestions = new Set<string>()
+    const { manager } = setup(fakeSupervisor().supervisor, {
+      pendingApprovals: () => [...pendingApprovals],
+      pendingQuestions: () => [...pendingQuestions],
+    })
+    const approval = manager.create({ projectPath: '/work', title: '审批' })
+    const question = manager.create({ projectPath: '/work', title: '提问' })
+    const plan = manager.create({ projectPath: '/work', title: '计划' })
+    const archived = manager.create({ projectPath: '/work', title: '归档' })
+    pendingApprovals.add(approval.sessionId)
+    pendingQuestions.add(approval.sessionId)
+    pendingQuestions.add(question.sessionId)
+    pendingQuestions.add(archived.sessionId)
+    manager.archive({ sessionId: archived.sessionId })
+    hostEmits(plan.sessionId, plan.sessionId, [
+      'plan.proposed',
+      {
+        planId: 'p1',
+        content: {
+          goal: '做点什么',
+          files: [],
+          steps: [{ id: 'step1', title: '第一步' }],
+          risks: '',
+          verification: '',
+          markdown: '',
+        },
+      },
+    ])
+    const byId = () =>
+      new Map(manager.list({ includeArchived: true }).sessions.map((s) => [s.sessionId, s]))
+    let listed = byId()
+    expect(listed.get(approval.sessionId)?.attention).toBe('approval')
+    expect(listed.get(question.sessionId)?.attention).toBe('question')
+    expect(listed.get(plan.sessionId)?.attention).toBe('plan')
+    expect(listed.get(archived.sessionId)).not.toHaveProperty('attention')
+    hostEmits(plan.sessionId, plan.sessionId, ['plan.approved', { planId: 'p1' }])
+    listed = byId()
+    expect(listed.get(plan.sessionId)).not.toHaveProperty('attention')
+  })
+
   it('records the selected or default model and uses it for new runs', async () => {
     const { supervisor, hosts } = fakeSupervisor()
     const chat = { providerId: 'deepseek', modelId: 'deepseek-chat' }

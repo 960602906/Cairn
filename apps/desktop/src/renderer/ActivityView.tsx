@@ -3,9 +3,16 @@
  *
  * 数据只来自主进程的 `activity.list` 快照，并随 `activity.changed` 重新读取；界面不维护第二份
  * 审批或运行状态。待审批可以就地决定，需要看 diff 的审批通过“查看”回到对应会话。
+ *
+ * 版式按“需要关注的事”排序：待审批 → 运行中 → 后台任务 → 最近完成。后台命令历史默认只展示
+ * 运行中与最近 24 小时内结束的几条，更早的折叠；最近完成同样默认展示前几条，避免长列表刷屏。
  */
 import {
+  Activity as ActivityIcon,
   CheckCircle2,
+  ChevronDown,
+  CircleSlash,
+  CircleX,
   Clock3,
   FileDiff,
   Play,
@@ -13,8 +20,9 @@ import {
   ShieldAlert,
   Square,
   Terminal,
+  TriangleAlert,
 } from 'lucide-react'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTicker } from './hooks/use-ticker.js'
 import type {
@@ -27,9 +35,11 @@ import type {
 } from '@cairn/protocol'
 import { translateError, type TFunction } from '@cairn/i18n'
 import { agentName } from './agents/model.js'
+import { groupCommands, isCommandRunning, RECENT_COMPLETED_LIMIT } from './activity-data.js'
+import { CommandOutput } from './activity-output.js'
 import { useSessionStore } from './store-context.js'
 import { useCommandOutput } from './use-command-output.js'
-import { cn, IconButton } from './ui/index.js'
+import { Badge, Button, cn, IconButton } from './ui/index.js'
 import { TITLE_BAR_INSET } from './layout/WindowControls.js'
 import { ApprovalDecisions } from '@cairn/protocol/runtime'
 
@@ -97,32 +107,79 @@ function TimeAgo({
   )
 }
 
+/** 每段一张列表卡：行与行之间用 0.5px 发丝分隔，避免每条一张大卡片的厚重感。 */
+const CARD_CLASS =
+  'overflow-hidden rounded-card border-hairline border-hair bg-raise shadow-raise [&>*+*]:border-t-hairline [&>*+*]:border-hair'
+
+function RowIcon({
+  className,
+  children,
+}: {
+  readonly className: string
+  readonly children: ReactNode
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'grid size-7 shrink-0 place-items-center rounded-item [&_svg]:size-4',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
 function Section({
   title,
-  count,
   label,
-  action,
+  count,
   children,
 }: {
   readonly title: string
-  readonly count: number
   readonly label: string
-  readonly action?: ReactNode
+  readonly count: number
   readonly children: ReactNode
 }) {
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-heading text-fg">
+      <div className="flex items-baseline justify-between gap-2 px-1">
+        <h3 className="flex items-baseline gap-1.5 text-note font-medium text-fg2">
           {title}
-          <span className="tabular rounded-full bg-sunk px-1.5 py-0.5 text-note font-normal text-muted">
-            {count}
-          </span>
+          <span className="tabular text-caption font-normal text-faint">{count}</span>
         </h3>
-        {action}
       </div>
-      {children}
+      <div className={CARD_CLASS}>{children}</div>
     </section>
+  )
+}
+
+function ExpandRow({
+  expanded,
+  label,
+  onClick,
+}: {
+  readonly expanded: boolean
+  readonly label: string
+  readonly onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onClick}
+      className="flex w-full items-center justify-center gap-1.5 px-4 py-2 text-note text-muted outline-none hover:bg-hover hover:text-fg2 focus-visible:ring-1 focus-visible:ring-accent"
+    >
+      <ChevronDown
+        aria-hidden
+        className={cn(
+          'size-3.5 transition-transform motion-reduce:transition-none',
+          expanded && 'rotate-180',
+        )}
+      />
+      {label}
+    </button>
   )
 }
 
@@ -149,20 +206,23 @@ function ApprovalRow({
         session: approval.sessionTitle,
         tool: approval.toolName,
       })}
-      className="flex flex-col gap-2 rounded-card bg-raise p-3 shadow-1"
+      className="flex flex-col gap-2 px-4 py-3"
     >
-      <div className="flex items-start gap-2">
-        <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+      <div className="flex items-start gap-2.5">
+        <RowIcon className="bg-warn-soft text-warn">
+          <ShieldAlert />
+        </RowIcon>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h4 className="min-w-0 truncate text-ui font-medium text-fg">
               {approval.sessionTitle}
             </h4>
             <span className="text-note text-muted">
               {displayAgent(approval.agent, agents, t, i18n.language)}
             </span>
-            <span className="text-note text-muted">·</span>
-            <span className="font-mono text-note text-muted">{approval.toolName}</span>
+            <Badge tone="warn" className="font-mono">
+              {approval.toolName}
+            </Badge>
           </div>
           <p className="mt-1 line-clamp-2 text-note text-fg2">{approval.summary}</p>
           <TimeAgo
@@ -172,41 +232,38 @@ function ApprovalRow({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <button
-          type="button"
-          onClick={() => onOpen(approval.sessionId)}
-          className="flex h-7 items-center rounded-item px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
+      <div className="flex flex-wrap items-center gap-1.5 pl-[38px]">
+        <Button size="sm" variant="ghost" onClick={() => onOpen(approval.sessionId)}>
           {t('activity.view')}
-        </button>
+        </Button>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onDecide(ApprovalDecisions.ALLOW_ONCE, approval)}
-            className="flex h-7 items-center rounded-item bg-ink px-2 text-note font-medium text-ink-fg outline-none hover:opacity-85 focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
-          >
-            {t('activity.allowOnce')}
-          </button>
-          {approval.kind !== 'no_checkpoint' && approval.toolTrust !== 'third-party' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onDecide(ApprovalDecisions.ALLOW_SESSION, approval)}
-              className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
-            >
-              {t('activity.allowSession')}
-            </button>
-          )}
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             disabled={busy}
             onClick={() => onDecide('deny', approval)}
-            className="flex h-7 items-center rounded-item px-2 text-note text-danger outline-none hover:bg-danger-soft focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
+            className="text-danger hover:bg-danger-soft hover:text-danger"
           >
             {t('activity.deny')}
-          </button>
+          </Button>
+          {approval.kind !== 'no_checkpoint' && approval.toolTrust !== 'third-party' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onDecide(ApprovalDecisions.ALLOW_SESSION, approval)}
+            >
+              {t('activity.allowSession')}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => onDecide(ApprovalDecisions.ALLOW_ONCE, approval)}
+          >
+            {t('activity.allowOnce')}
+          </Button>
         </div>
       </div>
     </article>
@@ -226,36 +283,55 @@ function RunningRow({
   return (
     <article
       aria-label={t('activity.runningItem', { session: running.sessionTitle })}
-      className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
+      className="flex items-start gap-2.5 px-4 py-3"
     >
-      <Play aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+      <RowIcon className="bg-accent-soft text-accent">
+        <Play className="fill-current" />
+      </RowIcon>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h4 className="min-w-0 truncate text-ui font-medium text-fg">{running.sessionTitle}</h4>
           <span className="text-note text-muted">
             {displayAgent(running.agent, agents, t, i18n.language)}
           </span>
-          <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 text-micro text-accent">
-            {t(`inspector.state.${running.state}`)}
-          </span>
+          <Badge tone="accent">{t(`inspector.state.${running.state}`)}</Badge>
         </div>
         {running.summary !== '' && (
           <p className="mt-1 line-clamp-2 text-note text-fg2">{running.summary}</p>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 text-note text-faint">
-          {running.step !== undefined && <span>{running.step}</span>}
+          {running.step !== undefined && <span className="font-mono">{running.step}</span>}
           <TimeAgo timestamp={running.updatedAt} kind="updated" />
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => onOpen(running.sessionId)}
-        className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-      >
+      <Button size="sm" variant="ghost" onClick={() => onOpen(running.sessionId)}>
         {t('activity.view')}
-      </button>
+      </Button>
     </article>
   )
+}
+
+type CompletedTone = 'ok' | 'danger' | 'warn' | 'neutral'
+
+function completedTone(status: ActivityCompleted['status']): CompletedTone {
+  if (status === 'completed') return 'ok'
+  if (status === 'failed') return 'danger'
+  if (status === 'limit_reached') return 'warn'
+  return 'neutral'
+}
+
+const TONE_CLASS: Record<CompletedTone, string> = {
+  ok: 'bg-ok-soft text-ok',
+  danger: 'bg-danger-soft text-danger',
+  warn: 'bg-warn-soft text-warn',
+  neutral: 'bg-sunk text-muted',
+}
+
+function CompletedIcon({ status }: { readonly status: ActivityCompleted['status'] }) {
+  if (status === 'failed') return <CircleX />
+  if (status === 'aborted') return <CircleSlash />
+  if (status === 'limit_reached') return <TriangleAlert />
+  return <CheckCircle2 />
 }
 
 function CompletedRow({
@@ -268,30 +344,22 @@ function CompletedRow({
   readonly onOpen: (sessionId: string, changeSetId?: string) => void
 }) {
   const { t, i18n } = useTranslation('session')
+  const tone = completedTone(completed.status)
   return (
     <article
       aria-label={t('activity.completedItem', { session: completed.sessionTitle })}
-      className="flex items-start gap-2 rounded-card bg-raise p-3 shadow-1"
+      className="flex items-start gap-2.5 px-4 py-3"
     >
-      <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-ok" />
+      <RowIcon className={TONE_CLASS[tone]}>
+        <CompletedIcon status={completed.status} />
+      </RowIcon>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h4 className="min-w-0 truncate text-ui font-medium text-fg">{completed.sessionTitle}</h4>
           <span className="text-note text-muted">
             {displayAgent(completed.agent, agents, t, i18n.language)}
           </span>
-          <span
-            className={cn(
-              'rounded-xs px-1.5 py-0.5 text-micro',
-              completed.status === 'completed'
-                ? 'bg-ok-soft text-ok'
-                : completed.status === 'failed' || completed.status === 'aborted'
-                  ? 'bg-danger-soft text-danger'
-                  : 'bg-warn-soft text-warn',
-            )}
-          >
-            {t(`inspector.turn.${completed.status}`)}
-          </span>
+          <Badge tone={tone}>{t(`inspector.turn.${completed.status}`)}</Badge>
         </div>
         {completed.summary !== '' && (
           <p className="mt-1 line-clamp-2 text-note text-fg2">{completed.summary}</p>
@@ -302,27 +370,32 @@ function CompletedRow({
           className="mt-1 block text-note text-faint"
         />
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         {completed.changeSetId !== undefined && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={() => onOpen(completed.sessionId, completed.changeSetId)}
-            className="flex h-7 shrink-0 items-center gap-1 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
           >
-            <FileDiff aria-hidden className="size-3.5" />
+            <FileDiff aria-hidden />
             {t('activity.viewChanges')}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          onClick={() => onOpen(completed.sessionId)}
-          className="flex h-7 shrink-0 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
-        >
+        <Button size="sm" variant="ghost" onClick={() => onOpen(completed.sessionId)}>
           {t('activity.view')}
-        </button>
+        </Button>
       </div>
     </article>
   )
+}
+
+type CommandTone = 'accent' | 'warn' | 'danger' | 'neutral'
+
+function commandTone(status: BackgroundCommand['status']): CommandTone {
+  if (status === 'running') return 'accent'
+  if (status === 'stopping') return 'warn'
+  if (status === 'failed' || status === 'timed_out') return 'danger'
+  return 'neutral'
 }
 
 function CommandRow({ command }: { readonly command: BackgroundCommand }) {
@@ -330,7 +403,7 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
   const stopCommand = useSessionStore((state) => state.stopCommand)
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const running = command.status === 'running' || command.status === 'stopping'
+  const running = isCommandRunning(command)
   const output = useCommandOutput(command.commandId, expanded, running)
 
   const stop = async () => {
@@ -342,73 +415,61 @@ function CommandRow({ command }: { readonly command: BackgroundCommand }) {
   return (
     <article
       aria-label={t('activity.commandItem', { command: command.command })}
-      className="flex flex-col gap-2 rounded-card bg-raise p-3 shadow-1"
+      className="flex flex-col gap-2 px-4 py-3"
     >
-      <div className="flex items-start gap-2">
-        <Terminal aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+      <div className="flex items-start gap-2.5">
+        <RowIcon className={running ? 'bg-accent-soft text-accent' : 'bg-sunk text-fg2'}>
+          <Terminal />
+        </RowIcon>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <code className="min-w-0 break-all text-code text-fg">{command.command}</code>
-            <span
-              className={cn(
-                'rounded-xs px-1.5 py-0.5 text-micro',
-                running ? 'bg-accent-soft text-accent' : 'bg-sunk text-fg2',
-              )}
+          <div className="flex items-start gap-2">
+            <code
+              className="min-w-0 flex-1 truncate font-mono text-code text-fg"
+              title={command.command}
             >
+              {command.command}
+            </code>
+            <Badge tone={commandTone(command.status)}>
               {t(`activity.commandStatus.${command.status}`)}
-            </span>
+            </Badge>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-note text-faint">
-            <span className="break-all font-mono">{command.cwd}</span>
-            <TimeAgo timestamp={command.startedAt} kind="started" />
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-note text-faint">
+            <span className="max-w-full truncate font-mono text-caption" title={command.cwd}>
+              {command.cwd}
+            </span>
+            <TimeAgo
+              timestamp={running ? command.startedAt : (command.endedAt ?? command.startedAt)}
+              kind={running ? 'started' : 'completed'}
+            />
             {command.exitCode !== undefined && command.exitCode !== null && (
               <span>{t('activity.exitCode', { code: command.exitCode })}</span>
             )}
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
+      <div className="flex flex-wrap items-center gap-1.5 pl-[38px]">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          className="flex h-7 items-center rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
         >
           {expanded ? t('activity.hideOutput') : t('activity.showOutput')}
-        </button>
+        </Button>
         {running && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             disabled={busy}
             onClick={() => void stop()}
-            className="flex h-7 items-center gap-1 rounded-item bg-sunk px-2 text-note text-danger outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-45"
+            className="text-danger hover:bg-danger-soft hover:text-danger"
           >
-            <Square aria-hidden className="size-3" />
+            <Square aria-hidden className="fill-current" />
             {t('activity.stopCommand')}
-          </button>
+          </Button>
         )}
       </div>
-      {expanded && (
-        <pre className="max-h-64 overflow-auto rounded-item bg-sunk p-2 font-mono text-term text-fg2">
-          {output === undefined
-            ? t('activity.outputLoading')
-            : output.chunks.length === 0
-              ? t('activity.outputEmpty')
-              : output.chunks.map((chunk, index) => (
-                  <span
-                    key={index}
-                    className={chunk.stream === 'stderr' ? 'text-danger' : undefined}
-                  >
-                    {chunk.text}
-                  </span>
-                ))}
-          {output !== undefined && output.omittedChars > 0 && (
-            <span className="text-faint">
-              {'\n'}
-              {t('activity.outputOmitted', { chars: output.omittedChars })}
-            </span>
-          )}
-        </pre>
-      )}
+      {expanded && <CommandOutput output={output} />}
     </article>
   )
 }
@@ -431,6 +492,8 @@ export function ActivityContent({
   const resolveActivity = useSessionStore((state) => state.resolveActivity)
   const agents = useSessionStore((state) => state.agents) ?? []
   const [busy, setBusy] = useState<string | undefined>()
+  const [showOlderCommands, setShowOlderCommands] = useState(false)
+  const [showOlderCompleted, setShowOlderCompleted] = useState(false)
 
   useEffect(() => {
     void refreshActivity({ showLoading: true })
@@ -450,10 +513,18 @@ export function ActivityContent({
   const approvals = activity?.approvals ?? []
   const running = activity?.running ?? []
   const completed = activity?.completed ?? []
+  const now = useMinuteNow()
+  const commandGroups = useMemo(() => groupCommands(commands, now), [commands, now])
+  const shownCommands = showOlderCommands
+    ? [...commandGroups.running, ...commandGroups.finished]
+    : [...commandGroups.running, ...commandGroups.recentFinished]
+  const olderCommands = commandGroups.finished.length - commandGroups.recentFinished.length
+  const shownCompleted = showOlderCompleted ? completed : completed.slice(0, RECENT_COMPLETED_LIMIT)
+  const olderCompleted = Math.max(0, completed.length - RECENT_COMPLETED_LIMIT)
   const empty =
     activity !== undefined &&
     approvals.length + running.length + completed.length + commands.length === 0
-  const now = useMinuteNow()
+
   return (
     <NowContext.Provider value={now}>
       <div
@@ -462,12 +533,20 @@ export function ActivityContent({
           compact ? 'gap-3 px-3 py-3' : 'mx-auto w-full max-w-[920px] gap-5 px-7 py-6',
         )}
       >
-        <header className={compact ? 'flex items-start gap-2' : 'flex items-start gap-3'}>
+        <header className="flex items-start gap-3">
+          <span
+            aria-hidden
+            className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-paper bg-accent-soft text-accent shadow-hair [&_svg]:size-5"
+          >
+            <ActivityIcon />
+          </span>
           <div className="min-w-0 flex-1">
-            <h2 className={cn('font-semibold text-fg', compact ? 'text-ui' : 'text-page')}>
+            <h2
+              className={cn('tracking-[-0.01em] text-fg', compact ? 'text-heading' : 'text-page')}
+            >
               {t('activity.title')}
             </h2>
-            <p className={cn('text-note text-muted', compact ? 'mt-0.5' : 'mt-1')}>
+            <p className={cn('text-muted', compact ? 'mt-0.5 text-caption' : 'mt-1 text-note')}>
               {t('activity.summary', {
                 approvals: activity?.counts.approvals ?? 0,
                 running: activity?.counts.running ?? 0,
@@ -496,27 +575,32 @@ export function ActivityContent({
         {error ? (
           <div
             role="alert"
-            className="flex flex-col items-start gap-2 rounded-card bg-raise p-4 text-ui shadow-1"
+            className="flex flex-col items-start gap-2 rounded-card bg-raise p-4 text-ui shadow-raise"
           >
             <p className="text-danger">{translateError(i18n, error)}</p>
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
               onClick={() => void refreshActivity({ showLoading: true })}
-              className="flex h-7 items-center gap-1.5 rounded-item bg-sunk px-2 text-note text-fg2 outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-accent"
             >
-              <RefreshCw aria-hidden className="size-3.5" />
+              <RefreshCw aria-hidden />
               {t('activity.retry')}
-            </button>
+            </Button>
           </div>
         ) : activity === undefined ? (
           <p role="status" className="text-ui text-muted">
             {t('activity.loading')}
           </p>
         ) : empty ? (
-          <div className="flex flex-col items-center gap-2 rounded-card bg-raise p-8 text-center shadow-1">
-            <Clock3 aria-hidden className="size-6 text-faint" />
-            <p className="text-ui font-medium text-fg2">{t('activity.empty')}</p>
-            <p className="text-note text-muted">{t('activity.emptyHint')}</p>
+          <div className="flex flex-col items-center gap-2 rounded-card bg-raise px-6 py-10 text-center shadow-raise">
+            <span
+              aria-hidden
+              className="mb-1 grid size-11 place-items-center rounded-dialog bg-sunk text-muted shadow-hair [&_svg]:size-5"
+            >
+              <Clock3 />
+            </span>
+            <p className="text-ui font-medium text-fg">{t('activity.empty')}</p>
+            <p className="max-w-[46ch] text-note text-muted">{t('activity.emptyHint')}</p>
           </div>
         ) : (
           <>
@@ -562,9 +646,20 @@ export function ActivityContent({
                 label={t('activity.commandsSection')}
                 count={commands.length}
               >
-                {commands.map((command) => (
+                {shownCommands.map((command) => (
                   <CommandRow key={command.commandId} command={command} />
                 ))}
+                {olderCommands > 0 && (
+                  <ExpandRow
+                    expanded={showOlderCommands}
+                    label={
+                      showOlderCommands
+                        ? t('activity.hideEarlierCommands')
+                        : t('activity.showEarlierCommands', { count: olderCommands })
+                    }
+                    onClick={() => setShowOlderCommands((value) => !value)}
+                  />
+                )}
               </Section>
             )}
 
@@ -574,7 +669,7 @@ export function ActivityContent({
                 label={t('activity.completedSection')}
                 count={completed.length}
               >
-                {completed.map((item) => (
+                {shownCompleted.map((item) => (
                   <CompletedRow
                     key={`${item.sessionId}:${item.runId}:${item.turnId ?? ''}:${item.completedAt}`}
                     completed={item}
@@ -582,6 +677,17 @@ export function ActivityContent({
                     onOpen={onOpenSession}
                   />
                 ))}
+                {olderCompleted > 0 && (
+                  <ExpandRow
+                    expanded={showOlderCompleted}
+                    label={
+                      showOlderCompleted
+                        ? t('activity.hideEarlierCompleted')
+                        : t('activity.showEarlierCompleted', { count: olderCompleted })
+                    }
+                    onClick={() => setShowOlderCompleted((value) => !value)}
+                  />
+                )}
               </Section>
             )}
           </>

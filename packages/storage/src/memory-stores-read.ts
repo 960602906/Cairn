@@ -93,9 +93,11 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
           const payload = event.payload as {
             team?: SessionListHeadEvent['team']
             to?: SessionListHeadEvent['to']
+            planId?: unknown
           }
           const team = payload.team ?? undefined
           const to = payload.to ?? undefined
+          const planId = typeof payload.planId === 'string' ? payload.planId : undefined
           return {
             sessionId: event.sessionId,
             seq: event.seq,
@@ -104,6 +106,7 @@ export function createEventsStore(deps: MemoryDeps): Storage['events'] {
             ...(event.parentRunId === undefined ? {} : { parentRunId: event.parentRunId }),
             ...(team === undefined ? {} : { team }),
             ...(to === undefined ? {} : { to }),
+            ...(planId === undefined ? {} : { planId }),
           }
         })
     },

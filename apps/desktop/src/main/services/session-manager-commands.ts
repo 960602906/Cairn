@@ -16,11 +16,13 @@ import {
 } from '@cairn/core'
 import {
   RpcError,
+  SessionStatuses,
   isAgentDraftRef,
   type ModelRef,
   type RunAgentRef,
   type RunLimits,
   type RunMode,
+  type SessionAttention,
   type UnsequencedEvent,
   EventTypes,
 } from '@cairn/protocol'
@@ -269,12 +271,23 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
         })),
       )
       const titleById = new Map(records.map((r) => [r.sessionId, r.title]))
+      const approvalSessions = new Set(options.pendingApprovals?.() ?? [])
+      const questionSessions = new Set(options.pendingQuestions?.() ?? [])
       const sessions = records.map((s) => {
         const head = heads.get(s.sessionId)!
         const status =
           waiting.has(s.sessionId) || (slots.has(s.sessionId) && !slots.get(s.sessionId)?.handle)
             ? ('running' as const)
             : sessionHeadStatus(head)
+        const attention: SessionAttention | undefined = s.archived
+          ? undefined
+          : approvalSessions.has(s.sessionId) || status === SessionStatuses.WAITING_APPROVAL
+            ? 'approval'
+            : questionSessions.has(s.sessionId)
+              ? 'question'
+              : head.planPending
+                ? 'plan'
+                : undefined
         const parentTitle =
           s.forkedFromSessionId === undefined
             ? undefined
@@ -296,6 +309,7 @@ export function createSessionCommands(ctx: SessionCommandsContext): SessionManag
           title: s.title,
           projectPath: s.projectPath,
           status,
+          ...(attention === undefined ? {} : { attention }),
           kind: s.kind,
           createdAt: s.createdAt,
           updatedAt: s.updatedAt,

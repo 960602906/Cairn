@@ -104,6 +104,12 @@ export interface SessionManagerOptions {
   readonly summarize?: (sessionId: string, transcript: string) => Promise<string | undefined>
   /** 这个会话的压缩预算。省略时用一个很大的窗口，手动压缩仍会总结更早的轮次。 */
   readonly contextBudget?: (sessionId: string) => CompactionBudget
+  /**
+   * 当前有未决审批 / 未回答提问的会话（会话列表的「待审批」「待回答」标记用）。
+   * 来自主进程内存里的审批与提问服务；省略时只按运行状态推断审批。
+   */
+  readonly pendingApprovals?: () => readonly string[]
+  readonly pendingQuestions?: () => readonly string[]
   /** 会话被彻底删除：目标服务据此清空内存里的判定状态。 */
   readonly onSessionDeleted?: (sessionId: string) => void
   readonly createId?: () => string

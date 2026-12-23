@@ -193,23 +193,28 @@ describe('ActivityView', () => {
 
   it('renders loading, empty, stderr and finished command states', async () => {
     const user = userEvent.setup()
+    const now = Date.now()
     const finished: BackgroundCommand = {
       ...backgroundCommand,
       commandId: 'done',
       status: 'exited',
       exitCode: 7,
-      endedAt: 20,
+      startedAt: now - 120_000,
+      endedAt: now - 60_000,
     }
     const stopping: BackgroundCommand = {
       ...backgroundCommand,
       commandId: 'stopping',
       status: 'stopping',
+      startedAt: now - 90_000,
     }
     const empty: BackgroundCommand = {
       ...backgroundCommand,
       commandId: 'empty',
       status: 'exited',
       exitCode: 0,
+      startedAt: now - 80_000,
+      endedAt: now - 70_000,
     }
     setup({
       commands: [finished, stopping, empty],
@@ -222,20 +227,82 @@ describe('ActivityView', () => {
         empty: { command: empty, chunks: [], omittedChars: 0 },
       },
     })
-    const done = screen.getAllByRole('article', { name: '后台任务：npm run dev' })[0]!
+    const rows = screen.getAllByRole('article', { name: '后台任务：npm run dev' })
+    const done = rows.find((row) => within(row).queryByText('退出码 7') !== null)!
     expect(within(done).getByText('退出码 7')).toBeTruthy()
     await user.click(within(done).getByRole('button', { name: '查看输出' }))
     expect(within(done).getByText(/failed/)).toBeTruthy()
     expect(within(done).queryByRole('button', { name: '停止' })).toBeNull()
 
-    const stoppingRow = screen.getAllByRole('article', { name: '后台任务：npm run dev' })[1]!
+    const stoppingRow = rows.find((row) => within(row).queryByText('正在停止') !== null)!
     expect(within(stoppingRow).getByText('正在停止')).toBeTruthy()
     await user.click(within(stoppingRow).getByRole('button', { name: '查看输出' }))
     expect(within(stoppingRow).getByText('正在读取输出…')).toBeTruthy()
 
-    const emptyRow = screen.getAllByRole('article', { name: '后台任务：npm run dev' })[2]!
+    const emptyRow = rows.find((row) => row !== done && row !== stoppingRow)!
     await user.click(within(emptyRow).getByRole('button', { name: '查看输出' }))
     expect(within(emptyRow).getByText('还没有输出。')).toBeTruthy()
+  })
+
+  it('folds older background commands and completed turns, then expands them on demand', async () => {
+    const user = userEvent.setup()
+    const now = Date.now()
+    const hour = 3_600_000
+    const recentCommands: BackgroundCommand[] = Array.from({ length: 6 }, (_, index) => ({
+      ...backgroundCommand,
+      commandId: `recent-${index + 1}`,
+      command: `cmd-${index + 1}`,
+      startedAt: now - index * hour - 60_000,
+      endedAt: now - index * hour,
+      status: 'exited',
+      exitCode: 0,
+    }))
+    const oldCommands: BackgroundCommand[] = Array.from({ length: 3 }, (_, index) => ({
+      ...backgroundCommand,
+      commandId: `old-${index + 1}`,
+      command: `old-${index + 1}`,
+      startedAt: now - 26 * hour - index * hour,
+      endedAt: now - 25 * hour - index * hour,
+      status: 'exited',
+      exitCode: 0,
+    }))
+    const completed = Array.from({ length: 7 }, (_, index) => ({
+      ...snapshot.completed[0]!,
+      runId: `run-${index + 1}`,
+      turnId: `turn-${index + 1}`,
+      sessionTitle: `轮次 ${index + 1}`,
+      completedAt: now - index * hour,
+    }))
+    setup({
+      activity: {
+        approvals: [],
+        running: [],
+        completed,
+        counts: { approvals: 0, running: 0 },
+      },
+      commands: [...oldCommands, ...recentCommands],
+    })
+
+    expect(screen.queryByText('cmd-6')).toBeNull()
+    expect(screen.queryByText('old-1')).toBeNull()
+    expect(screen.getByText('cmd-5')).toBeTruthy()
+    expect(screen.queryByRole('article', { name: '最近完成：轮次 6' })).toBeNull()
+    expect(screen.getByRole('article', { name: '最近完成：轮次 5' })).toBeTruthy()
+
+    const moreCommands = screen.getByRole('button', { name: '显示更早的 4 条后台任务' })
+    await user.click(moreCommands)
+    expect(screen.getByText('cmd-6')).toBeTruthy()
+    expect(screen.getByText('old-1')).toBeTruthy()
+    const hideCommands = screen.getByRole('button', { name: '收起较早的后台任务' })
+    await user.click(hideCommands)
+    expect(screen.queryByText('old-1')).toBeNull()
+
+    const moreCompleted = screen.getByRole('button', { name: '显示更早的 2 条完成记录' })
+    await user.click(moreCompleted)
+    expect(screen.getByRole('article', { name: '最近完成：轮次 7' })).toBeTruthy()
+    const hideCompleted = screen.getByRole('button', { name: '收起较早的完成记录' })
+    await user.click(hideCompleted)
+    expect(screen.queryByRole('article', { name: '最近完成：轮次 7' })).toBeNull()
   })
 
   it('decides approvals in place and hides session-wide allow for no_checkpoint', async () => {

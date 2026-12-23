@@ -36,6 +36,7 @@ interface HeadRow {
   parent_run_id: string | null
   team: string | null
   to_state: string | null
+  plan_id: string | null
 }
 
 function parseHeadTeam(value: string): SessionTeamBinding | undefined {
@@ -231,7 +232,8 @@ export function createEventsStore(
       stmt = db.prepare<[...(string | number)[]], HeadRow>(
         `SELECT session_id, seq, type, run_id, parent_run_id,
                 json_extract(payload, '$.team') AS team,
-                json_extract(payload, '$.to') AS to_state
+                json_extract(payload, '$.to') AS to_state,
+                json_extract(payload, '$.planId') AS plan_id
          FROM events INDEXED BY events_by_session_type
          WHERE session_id IN (${placeholders(sessionCount)})
            AND type IN (${placeholders(typeCount)})
@@ -298,6 +300,7 @@ export function createEventsStore(
                 ...(row.parent_run_id === null ? {} : { parentRunId: row.parent_run_id }),
                 ...(team === undefined ? {} : { team }),
                 ...(row.to_state === null ? {} : { to: row.to_state as RunState }),
+                ...(row.plan_id === null ? {} : { planId: row.plan_id }),
               }
             }),
           )

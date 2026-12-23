@@ -358,6 +358,7 @@ export interface SessionListHeadEvent {
   readonly parentRunId?: string
   readonly team?: SessionTeamBinding
   readonly to?: RunState
+  readonly planId?: string
 }
 
 export interface EventStore {

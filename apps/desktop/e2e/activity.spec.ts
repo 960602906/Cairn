@@ -82,6 +82,13 @@ test('两个会话的审批聚合到活动中心，就地处理并跳转', async
     await sendPrompt(window, '审批二')
     await expect(window.getByRole('article', { name: '需要审批：run_command' })).toBeVisible()
 
+    // 侧栏会话列表：未选中的会话显示「待审批」，当前选中的会话不显示。
+    const sidebar = window.getByRole('navigation', { name: '会话' })
+    const firstRow = sidebar.getByRole('button', { name: /^活动一/ })
+    const secondRow = sidebar.getByRole('button', { name: /^活动二/ })
+    await expect(firstRow.getByText('待审批', { exact: true })).toBeVisible()
+    await expect(secondRow.getByText('待审批', { exact: true })).toHaveCount(0)
+
     await expect(window.getByRole('button', { name: '活动，2 个待审批' })).toBeVisible()
     await window.getByRole('button', { name: '活动，2 个待审批' }).click()
     await expect(window.getByRole('heading', { level: 2, name: '活动', exact: true })).toBeVisible()
@@ -99,6 +106,7 @@ test('两个会话的审批聚合到活动中心，就地处理并跳转', async
     await first.getByRole('button', { name: '允许一次' }).click()
     await expect(first).toHaveCount(0)
     await expect(window.getByRole('button', { name: '活动，1 个待审批' })).toBeVisible()
+    await expect(firstRow.getByText('待审批', { exact: true })).toHaveCount(0)
 
     const second = window.getByRole('article', { name: '活动二 · run_command 的审批' })
     await expect(second).toBeVisible()

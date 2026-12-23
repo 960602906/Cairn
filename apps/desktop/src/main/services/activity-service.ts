@@ -322,6 +322,10 @@ export function createActivityService(options: ActivityServiceOptions): Activity
     EventTypes.SESSION_CRASHED,
     EventTypes.SESSION_RENAMED,
     EventTypes.MESSAGE_USER,
+    // 计划待批准 / 已批准 / 已取消会影响会话列表的「待执行」标记。
+    EventTypes.PLAN_PROPOSED,
+    EventTypes.PLAN_APPROVED,
+    EventTypes.PLAN_REJECTED,
   ])
   const terminalEvents: ReadonlySet<string> = new Set([
     EventTypes.TURN_COMPLETED,

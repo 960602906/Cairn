@@ -7,6 +7,12 @@
 
 ### Changed
 
+- 会话列表为需要人工操作的会话显示行尾标记：等待工具审批显示「待审批」，`ask_user` 询问卡片等待选择显示「待回答」，计划模式提出计划等待批准执行显示「待执行」；当前选中的会话不显示标记，切走后自动恢复。主进程在 `session.list` 返回轻量 `attention` 字段（来自审批 / 提问服务与轻量计划事件头），未打开的会话也能显示。
+  The session list now shows a trailing marker for sessions that need your action: "Approval" for pending tool approvals, "Answer" for `ask_user` question cards, and "Run plan" for proposed plans awaiting approval. The active session hides the marker and restores it when you switch away. The main process adds a lightweight `attention` field to `session.list` (from the approval/question services and plan head events), so closed sessions show markers too.
+
+- 重新设计活动页：按待审批 → 运行中 → 后台任务 → 最近完成排序，每段合并为一张发丝分隔的列表卡；后台任务默认只显示运行中与最近 24 小时内结束的最多 5 条（更早的折叠），命令行单行截断，输出按 ANSI 解析并在限高终端区内滚动；最近完成默认显示 5 条，其余折叠。
+  Redesigned the Activity page: sections now follow Pending approvals → Running → Background tasks → Recently completed, each rendered as a single hairline-divided list card. Background tasks show running commands plus at most 5 finished within the last 24 hours (older ones fold away), commands truncate to one line, and output is ANSI-parsed inside a height-limited terminal panel. Recently completed turns show 5 by default with the rest folded.
+
 - 定时任务错过的 Cron 触发现在会在重新打开应用后记录为「已跳过」，并提示用户可手动运行；仍不会在启动时自动补跑无人值守任务。
   Missed cron triggers are now recorded as skipped after reopening Cairn, with a prompt that users can run the task manually; unattended tasks are still never caught up automatically.
 
