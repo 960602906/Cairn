@@ -1,7 +1,8 @@
 /**
  * 侧栏里不属于任何已打开工作空间的会话（工作空间行已经列出各自的会话，这里只做兜底）。
  * 按项目分组，项目按最近更新的会话排在前面。
- * 每一项显示运行状态（运行中转圈、等待审批与失败用彩色圆点，并有读屏文字），悬停时出现“会话操作”菜单：
+ * 每一项显示运行状态（运行中转圈、等待审批与失败用彩色圆点，并有读屏文字）；需要人工操作的会话
+ * 在行尾显示标记（待审批 / 待回答 / 待执行），当前选中的会话不显示。悬停时出现“会话操作”菜单：
  * 置顶、重命名（就地编辑，Enter 保存、Esc 取消）与删除（确认后归档）。
  */
 import {
@@ -12,10 +13,13 @@ import {
   Copy,
   Download,
   GitBranch,
+  Lightbulb,
+  MessageCircleQuestion,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
+  ShieldAlert,
   Trash2,
   TriangleAlert,
   UsersRound,
@@ -30,6 +34,7 @@ import { statusPresentation, TONE_DOT } from './status-presentation.js'
 import { isSidebarSession } from './session-sidebar.js'
 import { useOptionalSessionStore, useSessionStore } from './store-context.js'
 import {
+  Badge,
   cn,
   ConfirmDialog,
   DropdownMenu,
@@ -94,10 +99,44 @@ export function formatSessionTime(updatedAt: number, yesterday: string, now = Da
   return `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
 }
 
-function StatusMark({ status }: { readonly status: SessionStatus }) {
+type SessionAttention = NonNullable<SessionSummary['attention']>
+
+function StatusMark({
+  status,
+  attention,
+}: {
+  readonly status: SessionStatus
+  readonly attention?: SessionAttention | undefined
+}) {
+  // 等待审批 / 回答 / 执行计划都属于「等用户」，用警告色小圆点，不显示运行中转圈。
+  if (attention !== undefined) {
+    return <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', TONE_DOT.warn)} />
+  }
   if (status === 'running') return <Spinner className="size-3" />
   const tone = TONE_DOT[statusPresentation(status).tone]
   return <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', tone)} />
+}
+
+/** 行尾的「需要人工操作」标记：按原因区分审批 / 回答 / 计划；当前选中的会话不显示。 */
+function AttentionBadge({ attention }: { readonly attention: SessionAttention }) {
+  const { t } = useTranslation('session')
+  const config =
+    attention === 'approval'
+      ? { Icon: ShieldAlert, label: t('item.needsApproval'), hint: t('item.needsApprovalHint') }
+      : attention === 'question'
+        ? {
+            Icon: MessageCircleQuestion,
+            label: t('item.needsAnswer'),
+            hint: t('item.needsAnswerHint'),
+          }
+        : { Icon: Lightbulb, label: t('item.needsPlan'), hint: t('item.needsPlanHint') }
+  const Icon = config.Icon
+  return (
+    <Badge tone="warn" size="xs" title={config.hint} className="shrink-0 gap-1">
+      <Icon aria-hidden className="size-3" />
+      {config.label}
+    </Badge>
+  )
 }
 
 function RenameInput({
@@ -208,6 +247,7 @@ export function SessionItem({
   }
   const title = session.title === '' ? t('title.untitled') : session.title
   const time = formatSessionTime(session.updatedAt, t('list.yesterday'))
+  const attention = active ? undefined : session.attention
   const boundTeam = session.team
   // 模板改名后按列表里的最新名称显示；列表还没读回或已不可用时用绑定时的名称。
   const latestTeam =
@@ -261,7 +301,7 @@ export function SessionItem({
             className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-accent"
           />
         )}
-        <StatusMark status={session.status} />
+        <StatusMark status={session.status} attention={session.attention} />
         <span title={title} className="min-w-0 flex-1 truncate">
           {title}
         </span>
@@ -293,6 +333,8 @@ export function SessionItem({
           <span aria-live="polite" className="shrink-0 text-micro text-ok">
             {t(notice === 'copied' ? 'item.copied' : 'item.exported')}
           </span>
+        ) : attention !== undefined ? (
+          <AttentionBadge attention={attention} />
         ) : (
           time !== '' && (
             <span className="shrink-0 text-micro text-faint transition-opacity group-hover:opacity-0">

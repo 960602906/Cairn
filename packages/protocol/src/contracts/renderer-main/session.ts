@@ -36,6 +36,13 @@ export const SessionStatus = z.enum([
 ])
 export type SessionStatus = z.infer<typeof SessionStatus>
 
+/**
+ * 会话需要用户手动操作的原因：等待审批、等待回答询问卡片、计划待批准执行。
+ * 会话列表用它显示行尾标记；当前选中的会话不显示。
+ */
+export const SessionAttention = z.enum(['approval', 'question', 'plan'])
+export type SessionAttention = z.infer<typeof SessionAttention>
+
 /** 会话派生血缘（M15-05）：父会话删除后 `sessionId` 为空，仅保留序号与回退展示。 */
 export const SessionForkLineage = z.object({
   sessionId: Id.optional(),
@@ -50,6 +57,8 @@ export const SessionSummary = z.object({
   title: z.string(),
   projectPath: z.string(),
   status: SessionStatus,
+  /** 需要用户手动操作的原因；没有时省略。 */
+  attention: SessionAttention.optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   /** 会话使用的模型（M1-04a）；之前创建的会话没有，使用默认模型。 */

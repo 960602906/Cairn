@@ -12,6 +12,8 @@ export interface SessionListHead {
   readonly crash: boolean
   readonly rootState: RunState | undefined
   readonly team: SessionTeamBinding | undefined
+  /** 最近提出的计划仍未被批准或拒绝。 */
+  readonly planPending: boolean
 }
 
 export const SESSION_LIST_HEAD_EVENT_TYPES = [
@@ -21,6 +23,9 @@ export const SESSION_LIST_HEAD_EVENT_TYPES = [
   EventTypes.RUN_CREATED,
   EventTypes.RUN_STATE_CHANGED,
   EventTypes.RUN_DISPOSED,
+  EventTypes.PLAN_PROPOSED,
+  EventTypes.PLAN_APPROVED,
+  EventTypes.PLAN_REJECTED,
 ] as const
 
 const RUN_STATE_EVENT_TYPES = [
@@ -74,12 +79,15 @@ const emptySessionListHead = (archived: boolean): SessionListHead => ({
   crash: false,
   rootState: undefined,
   team: undefined,
+  planPending: false,
 })
 
 /** 按 `session_id, seq` 顺序增量归约列表头，避免为 500 会话物化上万条头事件（M12-07）。 */
 class SessionHeadAccumulator {
   private crash = false
   private team: SessionTeamBinding | undefined
+  /** 最近提出且尚未批准或拒绝的计划；没有待批准计划时为 undefined。 */
+  private pendingPlanId: string | undefined
   private readonly runs = new Map<string, { readonly parentRunId?: string; state: RunState }>()
   private readonly runOrder: string[] = []
 
@@ -90,6 +98,7 @@ class SessionHeadAccumulator {
       readonly parentRunId?: string
       readonly team?: SessionTeamBinding
       readonly to?: RunState
+      readonly planId?: string
     },
   ): void {
     switch (type) {
@@ -120,6 +129,15 @@ class SessionHeadAccumulator {
         if (run !== undefined && run.state !== 'disposed') run.state = 'disposed'
         break
       }
+      case EventTypes.PLAN_PROPOSED:
+        this.pendingPlanId = options.planId ?? ''
+        break
+      case EventTypes.PLAN_APPROVED:
+      case EventTypes.PLAN_REJECTED:
+        if (options.planId === undefined || options.planId === this.pendingPlanId) {
+          this.pendingPlanId = undefined
+        }
+        break
     }
   }
 
@@ -147,6 +165,13 @@ class SessionHeadAccumulator {
       case EventTypes.RUN_DISPOSED:
         this.applyType(event.type, event.runId, {})
         break
+      case EventTypes.PLAN_PROPOSED:
+      case EventTypes.PLAN_APPROVED:
+      case EventTypes.PLAN_REJECTED: {
+        const planId = (event.payload as { planId?: string }).planId
+        this.applyType(event.type, event.runId, planId === undefined ? {} : { planId })
+        break
+      }
     }
   }
 
@@ -158,6 +183,7 @@ class SessionHeadAccumulator {
     this.applyType(row.type, row.runId, {
       ...(row.parentRunId === undefined ? {} : { parentRunId: row.parentRunId }),
       ...(row.to === undefined ? {} : { to: row.to }),
+      ...(row.planId === undefined ? {} : { planId: row.planId }),
     })
   }
 
@@ -166,7 +192,13 @@ class SessionHeadAccumulator {
       .reverse()
       .map((id) => this.runs.get(id)!)
       .find((run) => run.parentRunId === undefined)?.state
-    return { archived, crash: this.crash, rootState, team: this.team }
+    return {
+      archived,
+      crash: this.crash,
+      rootState,
+      team: this.team,
+      planPending: this.pendingPlanId !== undefined,
+    }
   }
 }
 

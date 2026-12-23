@@ -323,7 +323,11 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
     for (const connection of connections) connection.approvalsChanged(sessionId)
   })
   const unsubscribeQuestions = questions.subscribe((sessionId) => {
-    for (const connection of connections) connection.questionsChanged(sessionId)
+    for (const connection of connections) {
+      connection.questionsChanged(sessionId)
+      // 未打开会话的「待回答」标记由 session.list 汇总，界面靠 activity.changed 刷新会话列表。
+      connection.activityChanged()
+    }
   })
   const unsubscribeActivity = activity.subscribe(() => {
     for (const connection of connections) connection.activityChanged()

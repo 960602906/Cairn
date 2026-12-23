@@ -454,6 +454,8 @@ const sessions = createStartupSessionManager({
   terminalService,
   worktreeWiring,
   compaction,
+  pendingApprovals: () => approvals.list().map((entry) => entry.sessionId),
+  pendingQuestions: () => questions.list().map((entry) => entry.sessionId),
   onError: reportError,
 })
 bindRefreshHooks((sessionIds) => sessions.refreshHooks(sessionIds))

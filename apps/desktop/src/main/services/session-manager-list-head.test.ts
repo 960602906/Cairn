@@ -166,7 +166,48 @@ describe('readSessionListHeads', () => {
         crash: false,
         rootState: undefined,
         team: undefined,
+        planPending: false,
       })
+    } finally {
+      storage.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('tracks a proposed plan until it is approved or rejected', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cairn-list-head-'))
+    const storage = openSqliteStorage({ file: path.join(dir, 'cairn.db') })
+    try {
+      storage.projects.create({ projectId: 'p1', name: 'Demo', path: '/work/demo' })
+      storage.sessions.create({
+        sessionId: 's1',
+        projectId: 'p1',
+        workspacePath: '/work/demo',
+        title: 's1',
+      })
+      const events = createSessionEventService({ storage })
+      const plan = {
+        goal: '做点什么',
+        files: [],
+        steps: [{ id: 'step1', title: '第一步' }],
+        risks: '',
+        verification: '',
+        markdown: '',
+      }
+      events.publish([
+        ev('s1', 1, 'plan.proposed', { planId: 'p1', content: plan }),
+        ev('s1', 2, 'plan.approved', { planId: 'p1' }),
+        ev('s1', 3, 'plan.proposed', { planId: 'p2', content: plan }),
+      ] as never[])
+      expect(readSessionListHead(events, 's1', false).planPending).toBe(true)
+      events.publish([ev('s1', 4, 'plan.rejected', { planId: 'p2' })] as never[])
+      expect(
+        readSessionListHeads(events, [{ sessionId: 's1', archived: false }]).get('s1')?.planPending,
+      ).toBe(false)
+      events.publish([ev('s1', 5, 'plan.proposed', { planId: 'p3', content: plan })] as never[])
+      expect(
+        readSessionListHeads(events, [{ sessionId: 's1', archived: false }]).get('s1')?.planPending,
+      ).toBe(true)
     } finally {
       storage.close()
       rmSync(dir, { recursive: true, force: true })
@@ -227,6 +268,7 @@ describe('readSessionListHeads', () => {
       crash: false,
       rootState: undefined,
       team: undefined,
+      planPending: false,
     })
     expect(heads.get('s2')?.team).toMatchObject({ teamId: 'team-1' })
   })

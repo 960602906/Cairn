@@ -29,6 +29,8 @@ export function createStartupSessionManager(
     readonly compaction: {
       summarize: (sessionId: string, transcript: string) => Promise<string | undefined>
     }
+    readonly pendingApprovals: () => readonly string[]
+    readonly pendingQuestions: () => readonly string[]
     readonly onError: (error: unknown) => void
   } & Required<
     Pick<
@@ -82,6 +84,8 @@ export function createStartupSessionManager(
     exportPlanSnapshot: (sessionId, content) =>
       options.artifacts.exportPlanSnapshot(sessionId, content),
     summarize: (sessionId, transcript) => options.compaction.summarize(sessionId, transcript),
+    pendingApprovals: options.pendingApprovals,
+    pendingQuestions: options.pendingQuestions,
     contextBudget: (sessionId) => {
       const session = options.storage.sessions.get(sessionId)
       const model = session?.model ?? options.settings.get().defaultModel

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from '@cairn/i18n'
 import { RpcError, type SessionSummary } from '@cairn/protocol'
@@ -193,6 +194,59 @@ describe('SessionList', () => {
     expect(prefetchSubscribes).toBe(0)
     fireEvent.mouseEnter(sessionButton(item))
     await waitFor(() => expect(prefetchSubscribes).toBe(1))
+  })
+
+  it('shows attention badges for approval, question, and plan sessions, hidden on the active row', async () => {
+    const request = vi.fn(async () => ({}))
+    const api = {
+      ready: () => Promise.resolve(),
+      request,
+      on: () => () => {},
+    } as unknown as MainApi
+    const store = createSessionStore(api)
+    const make = (
+      id: string,
+      title: string,
+      status: SessionSummary['status'],
+      attention: SessionSummary['attention'],
+    ): SessionSummary => ({
+      ...summary(id, title, status),
+      ...(attention === undefined ? {} : { attention }),
+    })
+    render(
+      <I18nextProvider i18n={createI18n('zh-CN')}>
+        <SessionStoreProvider store={store}>
+          <ul>
+            <SessionItem
+              session={make('s1', '修复登录', 'waiting_approval', 'approval')}
+              active={false}
+              onSelect={() => {}}
+            />
+            <SessionItem
+              session={make('s2', '补充测试', 'running', 'question')}
+              active={false}
+              onSelect={() => {}}
+            />
+            <SessionItem
+              session={make('s3', '设计活动页', 'idle', 'plan')}
+              active={false}
+              onSelect={() => {}}
+            />
+            <SessionItem
+              session={make('s4', '当前会话', 'waiting_approval', 'approval')}
+              active={true}
+              onSelect={() => {}}
+            />
+          </ul>
+        </SessionStoreProvider>
+      </I18nextProvider>,
+    )
+    const row = (title: string) => screen.getByTitle(title).closest('li')!
+    expect(within(row('修复登录')).getByText('待审批')).toBeTruthy()
+    expect(within(row('修复登录')).getByTitle('需要你操作：等待审批')).toBeTruthy()
+    expect(within(row('补充测试')).getByText('待回答')).toBeTruthy()
+    expect(within(row('设计活动页')).getByText('待执行')).toBeTruthy()
+    expect(within(row('当前会话')).queryByText('待审批')).toBeNull()
   })
 
   it('lists sessions grouped by project with their status and selects one on click', async () => {
