@@ -198,6 +198,7 @@ describe('@artifacts virtual root & permission bypass', () => {
     expect((ownRun as { readOnly?: boolean }).readOnly).toBeUndefined()
     expect(await child('@artifacts/runs')).toMatchObject({ ok: true, readOnly: true })
     expect(await child('@artifacts/runs/other/x.txt')).toMatchObject({ ok: true, readOnly: true })
+    expect(await child('@artifacts/nested/../../outside.txt')).toMatchObject({ ok: false })
     const absParent = await child(path.join(artifactsDir, 'plan.md'))
     expect(absParent).toMatchObject({
       ok: true,

@@ -800,6 +800,66 @@ describe('startup-channel-wiring (M16-02 / M16-03)', () => {
     }
   })
 
+  it('covers telegram polling branches: custom API base, missing secrets, and bad responses', async () => {
+    const storage = createMemoryStorage()
+    storage.notificationChannels.upsert({
+      channelId: 'tg-custom',
+      type: 'telegram',
+      name: 'TG custom',
+      enabled: true,
+      events: ['approval.requested'],
+      secretRef: 'channel-tg-custom',
+      endpointUrl: 'https://custom.telegram.local/v1/',
+    })
+    storage.notificationChannels.upsert({
+      channelId: 'tg-nosecret',
+      type: 'telegram',
+      name: 'TG empty',
+      enabled: true,
+      events: ['approval.requested'],
+      secretRef: 'channel-tg-nosecret',
+    })
+    const reportError = vi.fn()
+    let polls = 0
+    const wiringRef: { current?: ReturnType<typeof createStartupChannelWiring> } = {}
+    const fetchImpl = vi.fn(async (url: string) => {
+      polls += 1
+      expect(url).toMatch(/^https:\/\/custom\.telegram\.local\/v1\/bot/)
+      if (polls === 1) throw new Error('network down')
+      wiringRef.current?.stop()
+      return {
+        ok: true,
+        json: async () => ({ ok: true, result: undefined }),
+      } as unknown as Response
+    }) as unknown as typeof fetch
+    const wiring = createStartupChannelWiring({
+      storage,
+      events: { subscribe: () => () => {} },
+      channels: { notify: vi.fn(), deliver: vi.fn() } as never,
+      remoteBroker: {
+        issueToken: vi.fn(),
+        revokeApproval: vi.fn(),
+        status: () => ({ paused: false, activeTokens: 0 }),
+      } as never,
+      approvals: { list: () => [], subscribe: () => () => {} },
+      credentials: {
+        resolve: async (ref) => (ref === 'channel-tg-custom' ? { apiKey: 'secret' } : undefined),
+      },
+      isSafeMode: () => false,
+      reportError,
+      fetchImpl,
+      sleep: vi.fn(async () => {}),
+    })
+    wiringRef.current = wiring
+    try {
+      wiring.start()
+      await vi.waitFor(() => expect(reportError).toHaveBeenCalled(), { timeout: 5000 })
+      expect(fetchImpl).toHaveBeenCalled()
+    } finally {
+      wiring.stop()
+    }
+  })
+
   it('skips telegram fetch when credentials are missing or getUpdates fails', async () => {
     const storage = createMemoryStorage()
     storage.notificationChannels.upsert({
