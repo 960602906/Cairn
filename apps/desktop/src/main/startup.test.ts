@@ -28,6 +28,12 @@ const desktopEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
 })
 
 describe('configureElectronRuntime', () => {
+  it('falls back to process.platform when runtime options omit platform', () => {
+    const appendSwitch = vi.fn()
+    configureElectronRuntime(desktopEnv({ DISPLAY: ':0' }), { appendSwitch }, {})
+    expect(appendSwitch).not.toHaveBeenCalled()
+  })
+
   it('keeps GPU acceleration on by default for desktop launches', () => {
     const appendSwitch = vi.fn()
 
@@ -94,6 +100,7 @@ describe('configureElectronRuntime', () => {
     expect(isHeadlessRuntime({ CI: '0' }, 'darwin')).toBe(false)
     expect(isHeadlessRuntime({ CI: '1' }, 'darwin')).toBe(true)
     expect(isHeadlessRuntime({ CAIRN_HEADLESS: '1' }, 'win32')).toBe(true)
+    expect(isHeadlessRuntime({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBe(false)
   })
 })
 
@@ -103,6 +110,8 @@ describe('readHardwareAcceleration', () => {
     expect(readHardwareAcceleration(settingsFile({ hardwareAcceleration: true }))).toBeUndefined()
     expect(readHardwareAcceleration(settingsFile({}))).toBeUndefined()
     expect(readHardwareAcceleration(settingsFile('not json'))).toBeUndefined()
+    expect(readHardwareAcceleration(settingsFile([]))).toBeUndefined()
+    expect(readHardwareAcceleration(settingsFile('null'))).toBeUndefined()
     expect(readHardwareAcceleration(join(tmpdir(), 'cairn-missing-settings.json'))).toBeUndefined()
   })
 })

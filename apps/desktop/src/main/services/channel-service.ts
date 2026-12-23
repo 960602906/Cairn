@@ -62,6 +62,8 @@ export interface ChannelService {
   remove(channelId: string): { readonly ok: true }
   test(channelId: string): Promise<{ readonly delivery: ChannelDeliveryLog }>
   notify(payload: ChannelNotificationPayload): Promise<ChannelDeliveryLog[]>
+  /** 向单个通道投递（用于按通道签发远程审批令牌等不同负载）。 */
+  deliver(channelId: string, payload: ChannelNotificationPayload): Promise<ChannelDeliveryLog>
   registerAdapter(type: ChannelType, adapter: ChannelSendAdapter): void
 }
 
@@ -198,7 +200,7 @@ export function createChannelService(options: ChannelServiceOptions): ChannelSer
       const channel = options.storage.notificationChannels.get(channelId)
       if (!channel) throw new RpcError('channels.not_found', { channelId })
       const delivery = await dispatchToChannel(channel, {
-        eventType: 'schedule.finished',
+        eventType: 'channels.test',
         summary: 'Cairn test notification',
         ts: now(),
       })
@@ -217,6 +219,15 @@ export function createChannelService(options: ChannelServiceOptions): ChannelSer
       })
       if (targets.length === 0) return []
       return Promise.all(targets.map((ch) => dispatchToChannel(ch, payload)))
+    },
+
+    async deliver(channelId, payload) {
+      if (options.isSafeMode?.()) {
+        throw new RpcError('channels.safe_mode_disabled')
+      }
+      const channel = options.storage.notificationChannels.get(channelId)
+      if (!channel) throw new RpcError('channels.not_found', { channelId })
+      return dispatchToChannel(channel, payload)
     },
 
     registerAdapter(type, adapter) {

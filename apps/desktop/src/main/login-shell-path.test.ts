@@ -98,6 +98,29 @@ describe('ensureLoginShellPath', () => {
     expect(same['PATH']).toBe('/usr/bin')
   })
 
+  it('returns undefined when the merged PATH is empty or unchanged', () => {
+    const empty: NodeJS.ProcessEnv = { SHELL: '/bin/zsh', PATH: '' }
+    expect(
+      ensureLoginShellPath({
+        env: empty,
+        platform: 'darwin',
+        exists: () => true,
+        probe: () => '.:relative',
+      }),
+    ).toBeUndefined()
+    expect(empty['PATH']).toBe('')
+
+    const unchanged: NodeJS.ProcessEnv = { SHELL: '/bin/zsh', PATH: '/usr/bin:/bin' }
+    expect(
+      ensureLoginShellPath({
+        env: unchanged,
+        platform: 'darwin',
+        exists: () => true,
+        probe: () => '/usr/bin:/bin',
+      }),
+    ).toBeUndefined()
+  })
+
   it('does nothing on Windows or in automation', () => {
     const env: NodeJS.ProcessEnv = { PATH: 'C:\\Windows' }
     const probe = vi.fn(() => '/opt/homebrew/bin')

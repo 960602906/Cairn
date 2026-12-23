@@ -530,7 +530,11 @@ export function NewSession({
   const runCommand = (command: AvailableComposerCommand) => {
     if (command.unavailable !== undefined) return
     setDismissedDraft(null)
-    if (command.source === 'project' || command.source === 'global') {
+    if (
+      command.source === 'project' ||
+      command.source === 'global' ||
+      command.source === 'plugin'
+    ) {
       setText(`/${command.name} `)
       textarea.current?.focus()
       return

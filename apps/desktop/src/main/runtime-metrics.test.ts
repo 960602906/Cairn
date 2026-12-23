@@ -49,6 +49,7 @@ describe('runtime metrics', () => {
   it('returns undefined when the OS thread probe fails', () => {
     expect(countThreads(-1, 'darwin')).toBeUndefined()
     expect(countThreads(-1, 'linux')).toBeUndefined()
+    expect(countThreads(1, 'win32')).toBeUndefined()
   })
 
   it('builds a snapshot with per-process memory rounded to one decimal', () => {

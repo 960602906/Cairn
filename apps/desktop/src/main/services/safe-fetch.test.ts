@@ -171,6 +171,18 @@ describe('safe fetch (ADR-0050)', () => {
     ).toBe('network')
   })
 
+  it('uses the global fetch implementation by default', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond('plain')))
+    await expect(
+      safeFetch('https://public.example.com/', {
+        accept: 'text/plain',
+        maxBytes: 20,
+        timeoutMs: 1000,
+      }),
+    ).resolves.toMatchObject({ body: Buffer.from('plain') })
+    vi.unstubAllGlobals()
+  })
+
   it('returns only the beginning of a long page when asked to truncate', async () => {
     const options = (body: string, headers: Record<string, string> = {}) => ({
       fetch: (async () => respond(body, { headers })) as unknown as typeof globalThis.fetch,

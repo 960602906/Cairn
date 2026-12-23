@@ -331,6 +331,16 @@ export function createHostSupervisor(options: HostSupervisorOptions): HostSuperv
         }
       })
 
+      endpoint.handle('host.scopedRules', () => {
+        try {
+          const text = options.loadScopedRules?.(sessionId)
+          return text ? { text } : {}
+        } catch (error) {
+          options.onError?.(error)
+          return {}
+        }
+      })
+
       endpoint.handle('host.mcp.call', async ({ serverId, toolName, input, maxOutputTokens }) => {
         if (!options.callMcpTool) throw new RpcError(RunSupervisorErrorCode.Unsupported)
         return options.callMcpTool(sessionId, serverId, toolName, input, maxOutputTokens)

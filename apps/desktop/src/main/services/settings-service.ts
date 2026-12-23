@@ -215,6 +215,11 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return parsed.success && parsed.data !== 15 ? parsed.data : undefined
   }
 
+  const storedPluginCatalogUrl = (): string | undefined => {
+    const parsed = Settings.shape.pluginCatalogUrl.safeParse(stored['pluginCatalogUrl'])
+    return parsed.success ? parsed.data : undefined
+  }
+
   const storedSafetyClassifierModel = (
     providers: readonly ProviderConfig[],
   ): ModelRef | undefined => {
@@ -259,6 +264,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     const promptSuggestions = storedPromptSuggestions()
     const mcpToolLoadingMode = storedMcpToolLoadingMode()
     const mcpLazyLoadThreshold = storedMcpLazyLoadThreshold()
+    const pluginCatalogUrl = storedPluginCatalogUrl()
     return {
       locale: resolveLocale(stored['locale'], systemLocales()),
       providers,
@@ -290,6 +296,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       ...(stored['lspAutoStartOnEdit'] === true ? { lspAutoStartOnEdit: true } : {}),
       ...(mcpToolLoadingMode ? { mcpToolLoadingMode } : {}),
       ...(mcpLazyLoadThreshold !== undefined ? { mcpLazyLoadThreshold } : {}),
+      ...(pluginCatalogUrl ? { pluginCatalogUrl } : {}),
       onboardingSeen: stored['onboardingSeen'] === true,
     }
   }
@@ -416,6 +423,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
           patch.mcpLazyLoadThreshold === null || patch.mcpLazyLoadThreshold === 15
             ? undefined
             : patch.mcpLazyLoadThreshold
+      }
+      if (patch.pluginCatalogUrl !== undefined) {
+        next['pluginCatalogUrl'] =
+          patch.pluginCatalogUrl === null || patch.pluginCatalogUrl.trim() === ''
+            ? undefined
+            : patch.pluginCatalogUrl.trim()
       }
       if (patch.onboardingSeen !== undefined) {
         // 没看过是默认值，不写入文件

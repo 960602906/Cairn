@@ -45,7 +45,7 @@ function HookRow({
     return (
       <div className="rounded-item border border-danger/20 bg-danger-soft px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-pill bg-danger/15 px-2 py-0.5 text-caption font-medium text-danger">
+          <span className="rounded-full bg-danger/15 px-2 py-0.5 text-caption font-medium text-danger">
             {t('hooks.skipped.badge')}
           </span>
           <span className="text-note text-danger">
@@ -85,7 +85,7 @@ function HookRow({
       )}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-        <span className="shrink-0 self-start rounded-pill bg-sunk px-2 py-1 text-caption font-medium text-fg2">
+        <span className="shrink-0 self-start rounded-full bg-sunk px-2 py-1 text-caption font-medium text-fg2">
           {hookEventLabel(entry.event, t)}
         </span>
         <div className="min-w-0 flex-1">

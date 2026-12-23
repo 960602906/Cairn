@@ -109,6 +109,55 @@ describe('skill service', () => {
     expect(names).toContain('project:agents')
   })
 
+  it('discovers plugin bundle skills at the lowest priority (M16-01)', () => {
+    const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-plugin-skill-'))
+    roots.push(pluginRoot)
+    fs.mkdirSync(path.join(pluginRoot, 'skills'))
+    fs.writeFileSync(
+      path.join(pluginRoot, 'skills', 'lint.md'),
+      '# Lint\nRun eslint on changed files.',
+    )
+    const { builtin, agents, user, storage } = setup()
+    const withPlugins = createSkillService({
+      builtinDir: builtin,
+      agentsDir: agents,
+      userDir: user,
+      storage,
+      scanCacheTtlMs: 0,
+      pluginBundles: {
+        activeBundles: () => [
+          {
+            pluginId: 'acme.kit',
+            installPath: pluginRoot,
+            executableAllowed: false,
+            capabilities: {
+              skills: ['lint'],
+              rules: [],
+              commands: [],
+              agents: [],
+              hookCommands: [],
+              mcpServers: [],
+              hasExecutable: false,
+            },
+            manifest: {
+              schemaVersion: 1,
+              id: 'acme.kit',
+              version: '1',
+              name: 'Kit',
+              description: 'Kit',
+              contributes: { skills: './skills' },
+            },
+          },
+        ],
+      },
+    })
+    const listed = withPlugins.list({}).skills.find((skill) => skill.source === 'plugin')
+    expect(listed?.name).toBe('plugin:acme.kit:lint')
+    expect(withPlugins.get({ name: 'plugin:acme.kit:lint', source: 'plugin' }).name).toBe(
+      'plugin:acme.kit:lint',
+    )
+  })
+
   it('ignores preferences left over for a built-in skill that is no longer shipped', () => {
     const { storage, builtin, agents, user } = setup()
     // 升级后旧内置技能 example 已从 resources 移除，但 skill_prefs 里可能还留着它的记录。

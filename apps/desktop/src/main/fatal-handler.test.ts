@@ -65,6 +65,19 @@ describe('fatal-handler & fallback-page', () => {
     expect(exit).toHaveBeenCalledTimes(1)
     expect(exit).toHaveBeenCalledWith(1)
 
+    exit.mockClear()
+    const noExitFirst = createFatalHandler({
+      logsDir,
+      dataDir: dir,
+      homeDir,
+      isHeadless: true,
+      exit,
+    })
+    const dup = new Error('duplicate without handling flag')
+    noExitFirst.handleFatal({ code: 'CAIRN_DUP', stage: 'stage', error: dup }, { exitAfter: false })
+    noExitFirst.handleFatal({ code: 'CAIRN_DUP', stage: 'stage', error: dup })
+    expect(exit).toHaveBeenCalledTimes(1)
+
     const logContent = readFileSync(path.join(logsDir, 'main.log'), 'utf8')
     expect(logContent).toContain('CAIRN_STARTUP_FAILED')
     expect(logContent).not.toContain('sk-secret-12345')

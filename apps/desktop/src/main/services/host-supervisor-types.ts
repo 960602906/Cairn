@@ -432,6 +432,8 @@ export interface HostSupervisorOptions {
    * 只应返回已启用、且没有被同名技能盖住的。
    */
   readonly loadSkills?: (sessionId: string, agent: RunAgentRef) => readonly SkillCatalogEntry[]
+  /** 按需规则正文（M14/M16），注入 `buildSystemPrompt` 的 `scopedRules`。 */
+  readonly loadScopedRules?: (sessionId: string) => string | undefined
   /** 这一轮可用的 MCP 工具（M3-09）。省略表示没有。 */
   readonly resolveMcpTools?: (sessionId: string, agent: RunAgentRef) => readonly McpToolExposure[]
   /**

@@ -45,6 +45,8 @@ export interface HookAdminServiceOptions {
   readonly safeMode: () => boolean
   /** 写操作成功后刷新运行中宿主的 Hook 配置。 */
   readonly onHooksChanged?: (sessionId: string | undefined) => void
+  /** 激活态插件包的 Hooks（M16-01）；排在全局与项目配置之后。 */
+  readonly pluginHooksForSession?: (sessionId: string) => readonly HookConfig[]
 }
 
 export interface HookAdminService {
@@ -466,8 +468,12 @@ export function createHookAdminService(options: HookAdminServiceOptions): HookAd
     configsForSession(sessionId) {
       const global = readHooksFile(options.globalFile)
       const context = resolveContext(options, sessionId)
-      if (!context.projectLoaded || context.projectFile === undefined) return global
-      return [...global, ...readHooksFile(context.projectFile)]
+      const project =
+        context.projectLoaded && context.projectFile !== undefined
+          ? readHooksFile(context.projectFile)
+          : []
+      const plugin = options.pluginHooksForSession?.(sessionId) ?? []
+      return [...global, ...project, ...plugin]
     },
   }
 }

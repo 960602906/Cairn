@@ -137,9 +137,9 @@ describe('hook-runner (M14 H-03)', () => {
     expect(err).toMatchObject({ ok: false, decision: 'error', exitCode: 1, reasonSummary: 'crash' })
 
     runCommandImpl.mockResolvedValueOnce({
-      exitCode: null,
+      exitCode: 1,
       stdout: '',
-      stderr: '',
+      stderr: 'slow',
       timedOut: true,
       aborted: false,
       durationMs: 100,
@@ -155,14 +155,15 @@ describe('hook-runner (M14 H-03)', () => {
     expect(timedOut).toMatchObject({
       ok: false,
       decision: 'error',
+      exitCode: 1,
       stderr: 'Hook timed out.',
       reasonSummary: 'Hook timed out.',
     })
 
     runCommandImpl.mockResolvedValueOnce({
-      exitCode: null,
+      exitCode: 3,
       stdout: '',
-      stderr: '',
+      stderr: 'stopped',
       timedOut: false,
       aborted: true,
       durationMs: 10,
@@ -178,6 +179,7 @@ describe('hook-runner (M14 H-03)', () => {
     expect(aborted).toMatchObject({
       ok: false,
       decision: 'error',
+      exitCode: 3,
       stderr: 'Hook aborted.',
     })
 

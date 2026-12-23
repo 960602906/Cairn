@@ -157,8 +157,9 @@ describe('SettingsPage', () => {
       '技能',
       'MCP 服务',
       '记忆',
+      '插件',
     ])
-    expect(titles(groups[2]!)).toEqual(['权限与审批', '生命周期 Hooks'])
+    expect(titles(groups[2]!)).toEqual(['权限与审批', '生命周期 Hooks', '通知与远程控制'])
     expect(titles(groups[3]!)).toEqual(['关于 Cairn'])
   })
 

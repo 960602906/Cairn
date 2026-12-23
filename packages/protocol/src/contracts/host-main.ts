@@ -561,6 +561,15 @@ export const MainForHost = defineSide({
       result: z.object({ skills: z.array(SkillCatalogEntry) }),
     },
     /**
+     * 插件包与项目按需规则正文（M16-01 / M14 R-01），拼装后注入系统提示词易变层 `scopedRules`。
+     */
+    'host.scopedRules': {
+      params: z.object({}),
+      result: z.object({
+        text: z.string().min(1).optional(),
+      }),
+    },
+    /**
      * 执行一个 MCP 工具（M3-09）。服务与工具由 `host.init.mcpTools` 给出；主进程校验服务仍然可用。
      * 结果已转成文本，并按工具输出预算截断。
      */

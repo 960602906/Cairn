@@ -1,6 +1,7 @@
 /** Hooks 设置页与管理服务接线（从 startup.ts 拆出）。 */
 import { join } from 'node:path'
 import type { Shell } from 'electron'
+import type { HookConfig } from '@cairn/protocol'
 import type { Storage } from '@cairn/storage'
 import { createHookAdminService } from './services/hook-admin-service.js'
 import { createWorkspaceTrustService } from './services/workspace-trust-service.js'
@@ -13,6 +14,7 @@ export function createStartupHookWiring(options: {
   readonly revealPath: Shell['showItemInFolder']
   readonly safeMode: () => boolean
 }) {
+  let resolvePluginHooks: (sessionId: string) => readonly HookConfig[] = () => []
   let refreshHooks: ((sessionIds?: readonly string[]) => void) | undefined
   const workspaceTrust = createWorkspaceTrustService({
     storage: options.storage,
@@ -25,9 +27,13 @@ export function createStartupHookWiring(options: {
     revealPath: options.revealPath,
     safeMode: options.safeMode,
     onHooksChanged: (sessionId) => refreshHooks?.(sessionId ? [sessionId] : undefined),
+    pluginHooksForSession: (sessionId) => [...resolvePluginHooks(sessionId)],
   })
   return {
     hookAdmin,
+    bindPluginHooks: (fn: (sessionId: string) => readonly HookConfig[]) => {
+      resolvePluginHooks = fn
+    },
     bindRefreshHooks: (fn: (sessionIds?: readonly string[]) => void) => {
       refreshHooks = fn
     },

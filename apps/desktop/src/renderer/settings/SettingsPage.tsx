@@ -20,6 +20,8 @@ import {
   Info,
   Palette,
   PanelLeftClose,
+  Package,
+  Radio,
   ShieldCheck,
   Webhook,
 } from 'lucide-react'
@@ -38,7 +40,9 @@ import { PermissionsSettings } from './PermissionsSettings.js'
 import { ProvidersSettings } from './ProvidersSettings.js'
 import { McpGlyph, SkillGlyph } from './SettingIcons.js'
 import { ScheduledTasksSettings } from './ScheduledTasksSettings.js'
+import { ChannelsSettings } from './ChannelsSettings.js'
 import { SkillsSettings } from './SkillsSettings.js'
+import { PluginsSettings } from './PluginsSettings.js'
 import { TITLE_BAR_INSET } from '../layout/WindowControls.js'
 
 export type SettingsSection =
@@ -53,6 +57,8 @@ export type SettingsSection =
   | 'memory'
   | 'permissions'
   | 'hooks'
+  | 'plugins'
+  | 'channels'
   | 'about'
 
 interface SectionEntry {
@@ -81,6 +87,7 @@ const GROUPS: readonly {
       { id: 'skills', icon: <SkillGlyph /> },
       { id: 'mcp', icon: <McpGlyph /> },
       { id: 'memory', icon: <Brain /> },
+      { id: 'plugins', icon: <Package /> },
     ],
   },
   {
@@ -88,6 +95,7 @@ const GROUPS: readonly {
     sections: [
       { id: 'permissions', icon: <ShieldCheck /> },
       { id: 'hooks', icon: <Webhook /> },
+      { id: 'channels', icon: <Radio /> },
     ],
   },
   {
@@ -320,6 +328,8 @@ export function SettingsContent({
           {section === 'memory' && <MemorySettings />}
           {section === 'permissions' && <PermissionsSettings />}
           {section === 'hooks' && <HooksSettings />}
+          {section === 'plugins' && <PluginsSettings />}
+          {section === 'channels' && <ChannelsSettings />}
           {section === 'about' && <AboutSettings />}
         </div>
       </div>

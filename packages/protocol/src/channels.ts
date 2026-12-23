@@ -13,6 +13,8 @@ export const ChannelEventTypeSchema = z.enum([
   'goal.failed',
   'schedule.finished',
   'run.failed',
+  /** 设置页「测试发送」连通性探针（不进入常规订阅列表）。 */
+  'channels.test',
 ])
 export type ChannelEventType = z.infer<typeof ChannelEventTypeSchema>
 

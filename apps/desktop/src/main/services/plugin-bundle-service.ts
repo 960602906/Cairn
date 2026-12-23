@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
+import type { GitRunner } from '@cairn/checkpoint'
 import {
   computePluginTrustState,
   isPluginActive,
@@ -27,15 +28,34 @@ import {
   RpcError,
   type PluginBundleSummary,
   type PluginCapabilitySummary,
+  type PluginCatalog,
+  type PluginCatalogEntry,
   type PluginManifest,
   type PluginSourceType,
   type PluginTrustState,
+  listPluginCatalogSourceUrls,
+  resolvePluginCatalogUrl,
 } from '@cairn/protocol'
 import type { PluginBundleRecord, Storage } from '@cairn/storage'
+import { fetchPluginCatalog, mergePluginCatalogs } from './plugin-catalog-fetch.js'
+import {
+  materializePluginGitCheckout,
+  parsePluginGitSourceRef,
+  pluginGitSourceRefOf,
+  migratePluginCacheDir,
+  pluginCacheDirName,
+  removePluginCacheDir,
+} from './plugin-git-install.js'
 
 export interface PluginBundleServiceOptions {
   readonly storage: Pick<Storage, 'pluginBundles'>
   readonly isSafeMode?: () => boolean
+  /** 受管 Git 插件缓存根目录（`<userData>/plugin-bundles`）。 */
+  readonly cacheRoot?: string
+  readonly git?: GitRunner
+  readonly getCatalogUrl?: () => string | undefined
+  readonly setCatalogUrl?: (url: string | undefined) => void
+  readonly fetchImpl?: typeof fetch
 }
 
 export interface PluginBundleService {
@@ -43,9 +63,11 @@ export interface PluginBundleService {
     readonly safeMode: boolean
     readonly plugins: PluginBundleSummary[]
   }
-  install(params: { readonly sourceType: PluginSourceType; readonly sourceRef: string }): {
-    readonly plugin: PluginBundleSummary
-  }
+  install(params: {
+    readonly sourceType: PluginSourceType
+    readonly sourceRef: string
+    readonly cachePluginId?: string | undefined
+  }): Promise<{ readonly plugin: PluginBundleSummary }>
   setEnabled(params: {
     readonly pluginId: string
     readonly enabled: boolean
@@ -60,6 +82,21 @@ export interface PluginBundleService {
     readonly trustState: PluginTrustState
   }
   remove(params: { readonly pluginId: string }): { readonly ok: true }
+  getCatalogUrl(): {
+    readonly catalogUrl: string
+    readonly configuredCatalogUrl?: string | undefined
+    readonly catalogSourceUrls: readonly string[]
+  }
+  setCatalogUrl(params: { readonly catalogUrl: string | null }): {
+    readonly ok: true
+    readonly catalogUrl?: string | undefined
+  }
+  fetchCatalog(params: {
+    readonly catalogUrl?: string | undefined
+  }): Promise<{ readonly catalog: PluginCatalog }>
+  installCatalogEntry(params: { readonly entry: PluginCatalogEntry }): Promise<{
+    readonly plugin: PluginBundleSummary
+  }>
   /** 返回在指定项目下处于激活态的只读挂载清单（安全模式下为空；未信任插件不含可执行路径）。 */
   activeBundles(projectId?: string): Array<{
     readonly pluginId: string
@@ -268,6 +305,93 @@ export function createPluginBundleService(
     }
   }
 
+  const installImpl = async ({
+    sourceType,
+    sourceRef,
+    cachePluginId,
+  }: {
+    readonly sourceType: PluginSourceType
+    readonly sourceRef: string
+    readonly cachePluginId?: string | undefined
+  }): Promise<{ readonly plugin: PluginBundleSummary }> => {
+    let installPath: string
+    let normalizedRef = sourceRef
+    let checkoutPluginId: string | undefined
+    if (sourceType === 'local') {
+      installPath = resolve(sourceRef)
+    } else if (sourceType === 'git') {
+      if (!options.cacheRoot || !options.git) {
+        throw new RpcError('plugins.unsupported_source', { sourceType })
+      }
+      const source = parsePluginGitSourceRef(sourceRef)
+      normalizedRef = pluginGitSourceRefOf(source)
+      const existingByRef = options.storage.pluginBundles
+        .list()
+        .find((record) => record.sourceType === 'git' && record.sourceRef === normalizedRef)
+      checkoutPluginId =
+        cachePluginId ??
+        existingByRef?.pluginId ??
+        createHash('sha256').update(normalizedRef).digest('hex').slice(0, 16)
+      const { pluginRoot } = await materializePluginGitCheckout({
+        git: options.git,
+        cacheRoot: options.cacheRoot,
+        pluginId: checkoutPluginId,
+        source,
+      })
+      installPath = pluginRoot
+    } else {
+      throw new RpcError('plugins.unsupported_source', { sourceType })
+    }
+    let scanned = scanPluginDirectory(installPath)
+    if (sourceType === 'git' && options.cacheRoot && checkoutPluginId !== undefined) {
+      const manifestId = scanned.manifest.id
+      if (pluginCacheDirName(checkoutPluginId) !== pluginCacheDirName(manifestId)) {
+        migratePluginCacheDir(options.cacheRoot, checkoutPluginId, manifestId)
+        const oldBase = join(options.cacheRoot, pluginCacheDirName(checkoutPluginId))
+        const newBase = join(options.cacheRoot, pluginCacheDirName(manifestId))
+        installPath = installPath.replace(oldBase, newBase)
+        scanned = scanPluginDirectory(installPath)
+      }
+    }
+    if (
+      cachePluginId !== undefined &&
+      cachePluginId !== scanned.manifest.id &&
+      sourceType === 'git' &&
+      options.cacheRoot
+    ) {
+      removePluginCacheDir(options.cacheRoot, installPath)
+      throw new RpcError('plugins.invalid_manifest', {
+        reason: 'catalog_id_mismatch',
+        expected: cachePluginId,
+        actual: scanned.manifest.id,
+      })
+    }
+    const existing = options.storage.pluginBundles.get(scanned.manifest.id)
+    const trustState = computePluginTrustState({
+      hasExecutable: scanned.capabilities.hasExecutable,
+      currentSha256: scanned.contentSha256,
+      storedTrustState: existing?.trustState ?? 'untrusted',
+      storedTrustedSha256: existing?.trustedSha256,
+    })
+    const record = options.storage.pluginBundles.upsert({
+      pluginId: scanned.manifest.id,
+      version: scanned.manifest.version,
+      name: scanned.manifest.name,
+      description: scanned.manifest.description,
+      ...(scanned.manifest.license ? { license: scanned.manifest.license } : {}),
+      sourceType,
+      sourceRef: normalizedRef,
+      installPath,
+      contentSha256: scanned.contentSha256,
+      ...(trustState === 'trusted' && existing?.trustedSha256
+        ? { trustedSha256: existing.trustedSha256 }
+        : {}),
+      trustState,
+      enabledGlobal: existing?.enabledGlobal ?? true,
+    })
+    return { plugin: toSummary(record, scanned) }
+  }
+
   return {
     list(params) {
       const safeMode = options.isSafeMode?.() ?? false
@@ -282,37 +406,7 @@ export function createPluginBundleService(
       return { safeMode, plugins }
     },
 
-    install({ sourceType, sourceRef }) {
-      if (sourceType !== 'local') {
-        throw new RpcError('plugins.unsupported_source', { sourceType })
-      }
-      const installPath = resolve(sourceRef)
-      const scanned = scanPluginDirectory(installPath)
-      const existing = options.storage.pluginBundles.get(scanned.manifest.id)
-      const trustState = computePluginTrustState({
-        hasExecutable: scanned.capabilities.hasExecutable,
-        currentSha256: scanned.contentSha256,
-        storedTrustState: existing?.trustState ?? 'untrusted',
-        storedTrustedSha256: existing?.trustedSha256,
-      })
-      const record = options.storage.pluginBundles.upsert({
-        pluginId: scanned.manifest.id,
-        version: scanned.manifest.version,
-        name: scanned.manifest.name,
-        description: scanned.manifest.description,
-        ...(scanned.manifest.license ? { license: scanned.manifest.license } : {}),
-        sourceType,
-        sourceRef,
-        installPath,
-        contentSha256: scanned.contentSha256,
-        ...(trustState === 'trusted' && existing?.trustedSha256
-          ? { trustedSha256: existing.trustedSha256 }
-          : {}),
-        trustState,
-        enabledGlobal: existing?.enabledGlobal ?? true,
-      })
-      return { plugin: toSummary(record, scanned) }
-    },
+    install: installImpl,
 
     setEnabled({ pluginId, enabled, projectId }) {
       if (projectId !== undefined) {
@@ -352,8 +446,52 @@ export function createPluginBundleService(
     },
 
     remove({ pluginId }) {
+      const record = options.storage.pluginBundles.get(pluginId)
+      if (record && options.cacheRoot) {
+        removePluginCacheDir(options.cacheRoot, record.installPath)
+      }
       options.storage.pluginBundles.remove(pluginId)
       return { ok: true }
+    },
+
+    getCatalogUrl() {
+      const configured = options.getCatalogUrl?.()
+      const catalogSourceUrls = listPluginCatalogSourceUrls(configured)
+      return {
+        catalogUrl: resolvePluginCatalogUrl(configured),
+        catalogSourceUrls,
+        ...(configured?.trim() ? { configuredCatalogUrl: configured.trim() } : {}),
+      }
+    },
+
+    setCatalogUrl({ catalogUrl }) {
+      const next = catalogUrl === null || catalogUrl.trim() === '' ? undefined : catalogUrl.trim()
+      options.setCatalogUrl?.(next)
+      return {
+        ok: true,
+        catalogUrl: resolvePluginCatalogUrl(next),
+        catalogSourceUrls: listPluginCatalogSourceUrls(next),
+        ...(next ? { configuredCatalogUrl: next } : {}),
+      }
+    },
+
+    async fetchCatalog(params) {
+      const urls = params.catalogUrl?.trim()
+        ? [params.catalogUrl.trim()]
+        : [...listPluginCatalogSourceUrls(options.getCatalogUrl?.())]
+      const catalogs = await Promise.all(
+        urls.map((url) => fetchPluginCatalog(url, options.fetchImpl)),
+      )
+      return { catalog: mergePluginCatalogs(catalogs) }
+    },
+
+    async installCatalogEntry({ entry }) {
+      const sourceRef = pluginGitSourceRefOf({
+        repoUrl: entry.repoUrl,
+        ref: entry.ref,
+        ...(entry.subpath ? { subpath: entry.subpath } : {}),
+      })
+      return installImpl({ sourceType: 'git', sourceRef, cachePluginId: entry.id })
     },
 
     activeBundles(projectId) {

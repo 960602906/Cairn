@@ -153,6 +153,8 @@ export const Settings = z.object({
   mcpToolLoadingMode: McpToolLoadingMode.optional(),
   /** `auto` 模式下启用 MCP 工具懒加载的阈值（M15-02）；默认 15（省略）。 */
   mcpLazyLoadThreshold: z.number().int().min(1).max(200).optional(),
+  /** 插件仓库目录 JSON 的 URL（ADR-0072，M16-01）。省略表示未配置。 */
+  pluginCatalogUrl: z.string().url().max(1_000).optional(),
 })
 export type Settings = z.infer<typeof Settings>
 
@@ -213,6 +215,8 @@ export const SettingsPatch = z.object({
   mcpToolLoadingMode: McpToolLoadingMode.nullable().optional(),
   /** 15 或 null 恢复默认（保存时省略）。 */
   mcpLazyLoadThreshold: z.number().int().min(1).max(200).nullable().optional(),
+  /** null 清除插件仓库目录 URL。 */
+  pluginCatalogUrl: z.string().url().max(1_000).nullable().optional(),
 })
 export type SettingsPatch = z.infer<typeof SettingsPatch>
 

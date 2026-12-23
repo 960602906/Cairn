@@ -256,7 +256,7 @@ function AllowlistDomainsField() {
                   'rounded-item border px-2 py-0.5 text-note transition-colors',
                   active
                     ? 'border-ink bg-ink text-ink-fg'
-                    : 'border-line bg-paper text-fg2 hover:bg-hover',
+                    : 'border-hair bg-paper text-fg2 hover:bg-hover',
                 )}
               >
                 {id}

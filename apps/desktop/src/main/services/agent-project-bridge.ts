@@ -5,10 +5,19 @@ import {
   createProjectAgentLoader,
   isProjectAgentId,
   parseProjectAgentId,
+  syncPluginAgentSnapshot,
   syncProjectAgentSnapshot,
   type ProjectAgentEntry,
   type ProjectAgentLoader,
 } from './agent-project-loader.js'
+import type { PluginBundleService } from './plugin-bundle-service.js'
+import {
+  activeBundlesOf,
+  isPluginAgentId,
+  loadPluginAgents,
+  parsePluginAgentId,
+  type PluginAgentEntry,
+} from './plugin-bundle-contributions.js'
 import type { WorkspaceTrustCommands } from './workspace-trust-service.js'
 
 export interface AgentProjectBridgeOptions {
@@ -18,18 +27,28 @@ export interface AgentProjectBridgeOptions {
   readonly workspaceTrust: WorkspaceTrustCommands
   readonly now: () => number
   readonly isBuiltin: (agentId: string) => boolean
+  readonly pluginBundles?: Pick<PluginBundleService, 'activeBundles'> | undefined
 }
 
 export interface AgentProjectBridge {
   readonly loader: ProjectAgentLoader
   readonly sync: (entry: ProjectAgentEntry) => AgentDefinition
+  readonly syncPlugin: (entry: PluginAgentEntry) => AgentDefinition
   readonly entriesFor: (input: {
     readonly sessionId?: string | undefined
     readonly projectId?: string | undefined
   }) => ProjectAgentEntry[]
+  readonly pluginEntriesFor: (input: {
+    readonly sessionId?: string | undefined
+    readonly projectId?: string | undefined
+  }) => PluginAgentEntry[]
   readonly meta: (
     agentId: string,
   ) => { projectId: string; filePath: string; shadowed: boolean } | Record<string, never>
+  readonly pluginMeta: (
+    agentId: string,
+    projectId?: string,
+  ) => { filePath: string; shadowed: boolean } | Record<string, never>
   readonly readonlyAgent: (agentId: string) => boolean
   readonly ensure: (agentId: string) => void
 }
@@ -41,6 +60,19 @@ export function createAgentProjectBridge(options: AgentProjectBridgeOptions): Ag
   })
   const sync = (entry: ProjectAgentEntry): AgentDefinition =>
     syncProjectAgentSnapshot(options.storage, entry, options.now())
+  const syncPlugin = (entry: PluginAgentEntry): AgentDefinition =>
+    syncPluginAgentSnapshot(options.storage, entry, options.now())
+  const pluginEntriesFor = (input: {
+    readonly sessionId?: string | undefined
+    readonly projectId?: string | undefined
+  }): PluginAgentEntry[] => {
+    const projectId =
+      input.projectId ??
+      (input.sessionId === undefined
+        ? undefined
+        : options.storage.sessions.get(input.sessionId)?.projectId)
+    return loadPluginAgents(activeBundlesOf(options.pluginBundles, projectId))
+  }
   const entriesFor = (input: {
     readonly sessionId?: string | undefined
     readonly projectId?: string | undefined
@@ -62,14 +94,45 @@ export function createAgentProjectBridge(options: AgentProjectBridgeOptions): Ag
       shadowed: false,
     }
   }
+  const pluginMeta = (
+    agentId: string,
+    projectId?: string,
+  ): { filePath: string; shadowed: boolean } | Record<string, never> => {
+    const parsed = parsePluginAgentId(agentId)
+    if (!parsed) return {}
+    const entry = pluginEntriesFor({ projectId }).find((item) => item.agentId === agentId)
+    return {
+      filePath: entry?.filePath ?? `plugin:${parsed.pluginId}:agents/${parsed.slug}.md`,
+      shadowed: false,
+    }
+  }
   const readonlyAgent = (agentId: string): boolean =>
-    options.isBuiltin(agentId) || isProjectAgentId(agentId)
+    options.isBuiltin(agentId) || isProjectAgentId(agentId) || isPluginAgentId(agentId)
   const ensure = (agentId: string): void => {
+    if (isPluginAgentId(agentId)) {
+      const parsed = parsePluginAgentId(agentId)
+      if (!parsed) return
+      const entry = pluginEntriesFor({ projectId: parsed.pluginId }).find(
+        (item) => item.agentId === agentId,
+      )
+      if (entry) syncPlugin(entry)
+      return
+    }
     if (!isProjectAgentId(agentId) || options.storage.agents.get(agentId)) return
     const parsed = parseProjectAgentId(agentId)
     if (!parsed) return
     const entry = loader.findForProject(parsed.projectId, agentId)
     if (entry) sync(entry)
   }
-  return { loader, sync, entriesFor, meta, readonlyAgent, ensure }
+  return {
+    loader,
+    sync,
+    syncPlugin,
+    entriesFor,
+    pluginEntriesFor,
+    meta,
+    pluginMeta,
+    readonlyAgent,
+    ensure,
+  }
 }

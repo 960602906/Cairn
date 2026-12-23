@@ -17,6 +17,9 @@ describe('signoffs', () => {
     expect(signoffs('Signed-off-by: <only@example.invalid>\n')).toEqual([
       { name: '', email: 'only@example.invalid' },
     ])
+    expect(signoffs('Signed-off-by:   Spaced Name   <Mail@Example.COM>\n')).toEqual([
+      { name: 'Spaced Name', email: 'mail@example.com' },
+    ])
   })
 
   it('requires the signer to match the commit author', () => {

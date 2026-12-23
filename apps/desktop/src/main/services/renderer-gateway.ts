@@ -202,6 +202,7 @@ export interface RendererGatewayOptions {
   readonly worktreeLifecycle?: WorktreeLifecycleCommands | undefined
   /** 统一声明式插件包（ADR-0072，M16-01）。 */
   readonly pluginBundles?: PluginBundleCommands | undefined
+  readonly refreshPluginRuntime?: () => void | Promise<void>
   /** 本地优先消息通道（ADR-0073，M16-02）。 */
   readonly channels?: ChannelCommands | undefined
   /** 定时任务（ADR-0053）：任务管理、计划预览与状态推送。 */
@@ -594,7 +595,7 @@ export function createRendererGateway(options: RendererGatewayOptions): Renderer
       registerGithubHandlers(endpoint, options.github)
       registerMcpHandlers(endpoint, mcp)
       registerWorktreeHandlers(endpoint, options.worktreeLifecycle)
-      registerPluginHandlers(endpoint, options.pluginBundles)
+      registerPluginHandlers(endpoint, options.pluginBundles, options.refreshPluginRuntime)
       registerChannelHandlers(endpoint, options.channels)
       registerAgentTeamHandlers(endpoint, agents, teams)
       endpoint.handle('sandbox.status', (params) => sandbox.status(params))

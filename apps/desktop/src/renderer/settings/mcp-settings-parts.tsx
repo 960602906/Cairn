@@ -305,7 +305,7 @@ export function McpToolLoadingCard({
                   onChangeThreshold(parsed)
                 }
               }}
-              className="h-8 w-16 rounded-item border border-line bg-surface px-2 text-note tabular text-fg"
+              className="h-8 w-16 rounded-item border border-hair bg-surface px-2 text-note tabular text-fg"
             />
           </label>
         )}

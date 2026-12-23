@@ -18,7 +18,7 @@ export function HooksProjectTrustActions({
   if (!status) return null
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="rounded-pill bg-sunk px-2 py-0.5 text-caption text-fg2">
+      <span className="rounded-full bg-sunk px-2 py-0.5 text-caption text-fg2">
         {t(`hooks.project.status.${status.trustStatus}`)}
       </span>
       {(status.trustStatus === 'untrusted' || status.trustStatus === 'changed') &&

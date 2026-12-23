@@ -237,6 +237,37 @@ export function syncProjectAgentSnapshot(
   return definition
 }
 
+/** 插件包 Agent 快照（只读，`source: imported`）。 */
+export function syncPluginAgentSnapshot(
+  storage: Pick<Storage, 'agents'>,
+  entry: Pick<ProjectAgentEntry, 'agentId' | 'fields' | 'hash' | 'updatedAt'>,
+  now: number,
+): AgentDefinition {
+  const versions = storage.agents.versions(entry.agentId)
+  const latest = versions.at(-1)
+  if (latest) {
+    const definition = AgentDefinition.parse(latest.definition)
+    if (agentDraftHash(pickAgentDraftFields(definition)) === entry.hash) return definition
+  }
+  if (!storage.agents.get(entry.agentId)) {
+    storage.agents.create({ agentId: entry.agentId, source: 'imported' })
+  }
+  const createdAt = latest ? AgentDefinition.parse(latest.definition).createdAt : now
+  const version = (latest?.version ?? 0) + 1
+  const definition = AgentDefinition.parse({
+    id: entry.agentId,
+    version,
+    source: 'imported',
+    status: 'published',
+    ...entry.fields,
+    createdAt,
+    updatedAt: now,
+    schemaVersion: 1,
+  })
+  storage.agents.addVersion({ agentId: entry.agentId, version, definition })
+  return definition
+}
+
 /** 项目 Agent 的列表摘要（含作用域与来源路径）。 */
 export function projectAgentSummary(
   entry: ProjectAgentEntry,

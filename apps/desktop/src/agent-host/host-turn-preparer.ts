@@ -136,6 +136,13 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
       // 测试里的主进程没有这个接口。其他错误只记日志，这一轮不带技能。
       if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
     }
+    let scopedRules: string | undefined
+    try {
+      const loaded = await endpoint.request('host.scopedRules', {})
+      scopedRules = loaded.text
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.code !== 'rpc.method_not_found') onError(error)
+    }
     const skills = skillCatalog.map((skill) => ({
       name: skill.name,
       description: skill.description,
@@ -182,6 +189,7 @@ export function createTurnPreparer(ctx: TurnPreparerContext) {
               },
             }
           : {}),
+        ...(scopedRules ? { scopedRules } : {}),
       }),
       tools: visibleSpecs(mode, executing !== undefined),
       ...(context ? { context } : {}),
