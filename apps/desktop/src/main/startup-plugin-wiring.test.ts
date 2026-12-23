@@ -153,6 +153,24 @@ describe('startup-plugin-wiring', () => {
     expect(wiring.pluginBundles).toBeDefined()
   })
 
+  it('createPluginRuntimeForStartup works without an optional git runner', () => {
+    const storage = createMemoryStorage()
+    const refs = createPluginRuntimeRefs()
+    createPluginRuntimeForStartup({
+      refs,
+      storage,
+      pathsRoot: makeDir('cairn-plugin-for-startup-no-git-'),
+      isSafeMode: () => false,
+      getCatalogUrl: () => undefined,
+      setCatalogUrl: vi.fn(),
+      mcp: mcpMock(),
+      refreshIdleHosts: vi.fn(),
+      bindPluginHooks: vi.fn(),
+      onError: vi.fn(),
+    })
+    expect(refs.pluginBundlesRef.current).toBeDefined()
+  })
+
   it('createPluginRuntimeForStartup wires idle host refresh and git runner', () => {
     const storage = createMemoryStorage()
     const refs = createPluginRuntimeRefs()

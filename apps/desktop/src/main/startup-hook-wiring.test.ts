@@ -68,6 +68,23 @@ describe('createStartupHookWiring', () => {
     expect(refresh).toHaveBeenCalledWith(['s1'])
   })
 
+  it('merges plugin hooks registered via bindPluginHooks', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cairn-startup-hooks-plugin-'))
+    dirs.push(dir)
+    writeFileSync(path.join(dir, 'hooks.json'), '[]')
+    const pluginHook = { event: 'beforeTurn' as const, command: 'echo plugin' }
+    const { hookAdmin, bindPluginHooks } = createStartupHookWiring({
+      pathsRoot: dir,
+      storage: { sessions: { get: () => undefined }, projects: { get: () => undefined } } as never,
+      revealPath: vi.fn(),
+      safeMode: () => false,
+    })
+    bindPluginHooks(() => [pluginHook])
+    expect(hookAdmin.configsForSession('s1')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ command: 'echo plugin' })]),
+    )
+  })
+
   it('revealFile returns an empty object after opening the config', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'cairn-startup-hooks-'))
     dirs.push(dir)
