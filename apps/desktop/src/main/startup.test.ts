@@ -100,6 +100,7 @@ describe('configureElectronRuntime', () => {
     expect(isHeadlessRuntime({ CI: '0' }, 'darwin')).toBe(false)
     expect(isHeadlessRuntime({ CI: '1' }, 'darwin')).toBe(true)
     expect(isHeadlessRuntime({ CAIRN_HEADLESS: '1' }, 'win32')).toBe(true)
+    expect(isHeadlessRuntime({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBe(false)
   })
 })
 

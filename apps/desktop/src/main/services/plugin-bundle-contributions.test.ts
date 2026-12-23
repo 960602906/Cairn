@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -639,14 +639,14 @@ describe('plugin-bundle-contributions (M16-01)', () => {
         memory: { scopes: ['session'], write: 'never' },
       }),
     )
-    chmodSync(agentPath, 0o000)
+    rmSync(agentPath, { force: true })
+    mkdirSync(agentPath)
     const base = bundle(root, false)
     const active = {
       ...base,
       manifest: { ...base.manifest, contributes: { agents: './agents' } },
     }
     expect(loadPluginAgents([active])).toEqual([])
-    chmodSync(agentPath, 0o644)
   })
 
   it('strips markdown bullets when deriving skill descriptions', () => {
@@ -765,13 +765,13 @@ describe('plugin-bundle-contributions (M16-01)', () => {
     mkdirSync(join(root, 'commands'))
     const locked = join(root, 'commands', 'locked.md')
     writeFileSync(locked, '---\ndescription: X\n---\nBody')
-    chmodSync(locked, 0o000)
+    rmSync(locked, { force: true })
+    mkdirSync(locked)
     const withCmd = {
       ...minimal,
       manifest: { ...minimal.manifest, contributes: { commands: './commands' } },
     }
     expect(loadPluginSlashCommands([withCmd])).toEqual([])
-    chmodSync(locked, 0o644)
     mkdirSync(join(root, 'skills', 'nope!'), { recursive: true })
     writeFileSync(join(root, 'skills', 'nope!', 'SKILL.md'), '# Skill')
     expect(listPluginSkillEntries(root, './skills')).toEqual([])
