@@ -57,6 +57,16 @@ describe('slack-channel (M16-03)', () => {
     ).toMatchObject({ ok: false, statusCode: 401 })
   })
 
+  it('uses the global fetch implementation when fetchImpl is omitted', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 } as Response))
+    await sendSlackNotification({
+      channel: channel(),
+      botToken: 'xoxb-test',
+      payload: { eventType: 'run.failed', summary: 'x', ts: 1 },
+    })
+    vi.unstubAllGlobals()
+  })
+
   it('validates tokens and channel targets before calling Slack', async () => {
     expect(
       await sendSlackNotification({

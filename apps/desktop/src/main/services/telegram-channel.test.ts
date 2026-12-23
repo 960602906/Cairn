@@ -63,6 +63,16 @@ describe('telegram-channel (M16-03)', () => {
     ).toMatchObject({ ok: false, statusCode: 401 })
   })
 
+  it('uses the global fetch implementation when fetchImpl is omitted', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 } as Response))
+    await sendTelegramNotification({
+      channel: channel(),
+      botToken: 'bot-1',
+      payload: { eventType: 'run.failed', summary: 'x', ts: 1 },
+    })
+    vi.unstubAllGlobals()
+  })
+
   it('validates bot tokens and chat ids before calling Telegram', async () => {
     expect(
       await sendTelegramNotification({

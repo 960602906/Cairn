@@ -34,4 +34,20 @@ describe('checkBundledSearch', () => {
     await expect(checkBundledSearch(rgPath, join(dir, 'ws'))).rejects.toThrow(/unexpected result/)
     vi.restoreAllMocks()
   })
+
+  it('ignores non-text content parts when validating search output', async () => {
+    const { vi } = await import('vitest')
+    const tools = await import('@cairn/tools')
+    vi.spyOn(tools, 'createSearchTool').mockReturnValue({
+      execute: async () => ({
+        content: [
+          { type: 'image' as const, data: 'ignored' },
+          { type: 'text' as const, text: 'smoke.txt\n  2: smoke needle' },
+        ],
+      }),
+    } as never)
+    dir = mkdtempSync(join(tmpdir(), 'cairn-smoke-search-'))
+    await expect(checkBundledSearch(rgPath, join(dir, 'ws'))).resolves.toMatch(/^ripgrep /)
+    vi.restoreAllMocks()
+  })
 })

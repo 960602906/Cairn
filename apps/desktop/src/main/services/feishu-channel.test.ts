@@ -42,6 +42,16 @@ describe('feishu-channel (M16-03)', () => {
     expect(body.card.elements[1]?.actions).toHaveLength(2)
   })
 
+  it('uses the global fetch implementation when fetchImpl is omitted', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 } as Response))
+    await sendFeishuNotification({
+      channel: channel(),
+      accessToken: 'tok',
+      payload: { eventType: 'run.failed', summary: 'x', ts: 1 },
+    })
+    vi.unstubAllGlobals()
+  })
+
   it('returns structured errors when the endpoint or HTTP call fails', async () => {
     expect(
       await sendFeishuNotification({

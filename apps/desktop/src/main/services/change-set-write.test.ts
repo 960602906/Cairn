@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import fs from 'node:fs/promises'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -70,6 +71,24 @@ describe('change-set-write', () => {
       fileRec({ path: 'no-such-dir/x.txt', kind: ChangeSetFileKinds.REMOVED }),
       blobs as never,
     )
+
+    writeFileSync(join(ws, 'not-a-dir'), 'block')
+    await writeToWorkspace(
+      ws,
+      fileRec({ path: 'not-a-dir/child.txt', kind: ChangeSetFileKinds.REMOVED }),
+      blobs as never,
+    )
+
+    const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' as const })
+    const readdirSpy = vi.spyOn(fs, 'readdir').mockRejectedValueOnce(eacces)
+    await expect(
+      writeToWorkspace(
+        ws,
+        fileRec({ path: 'sub/a.txt', kind: ChangeSetFileKinds.REMOVED }),
+        blobs as never,
+      ),
+    ).rejects.toThrow(/failed/)
+    readdirSpy.mockRestore()
 
     // Missing contentHash & missing blob -> BlobMissing
     await expect(

@@ -66,4 +66,15 @@ describe('webhook-channel (M16-02)', () => {
     })
     expect(rateLimited).toEqual({ ok: true, statusCode: 204 })
   })
+
+  it('uses the global fetch implementation when fetchImpl is omitted', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 204 } as Response))
+    await deliverWebhook({
+      url: 'https://hooks.example.com/cairn',
+      payload: { eventType: 'run.failed', summary: 'x', ts: 1 },
+      maxAttempts: 1,
+      retryBaseDelayMs: 0,
+    })
+    vi.unstubAllGlobals()
+  })
 })

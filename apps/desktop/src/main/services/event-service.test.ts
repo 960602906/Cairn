@@ -49,6 +49,24 @@ function completed(sessionId: string, messageId: string, text: string): Unsequen
 const seqs = (events: readonly { seq: number }[]) => events.map((e) => e.seq)
 
 describe('createSessionEventService: seq assignment', () => {
+  it('omits optional multi-session readers when the storage layer does not expose them', () => {
+    const storage = createMemoryStorage() as Storage
+    const events = storage.events as Storage['events'] & {
+      readTypesForSessions?: unknown
+      readSessionListHeads?: unknown
+    }
+    delete events.readTypesForSessions
+    delete events.readSessionListHeads
+    const service = createSessionEventService({ storage })
+    expect('readTypesForSessions' in service).toBe(false)
+    expect('readSessionListHeads' in service).toBe(false)
+  })
+
+  it('exposes optional multi-session readers when storage supports them', () => {
+    const { service } = setup()
+    expect('readTypesForSessions' in service).toBe(true)
+    expect('readSessionListHeads' in service).toBe(true)
+  })
   it('assigns one increasing counter shared by persisted and live events', () => {
     const { service, storage } = setup()
     const out = service.publish([

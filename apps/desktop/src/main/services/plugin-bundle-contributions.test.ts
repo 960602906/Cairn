@@ -663,11 +663,149 @@ describe('plugin-bundle-contributions (M16-01)', () => {
 
   it('handles missing skill directories and non-directory skill roots', () => {
     const root = makeDir()
+    expect(listPluginSkillEntries(root, undefined)).toEqual([])
+    expect(listPluginSkillEntries(root, '../outside')).toEqual([])
     expect(listPluginSkillEntries(root, './missing')).toEqual([])
     writeFileSync(join(root, 'file.md'), '# Not a dir')
     expect(listPluginSkillEntries(root, './file.md')).toEqual([])
     mkdirSync(join(root, 'skills', 'empty-dir'), { recursive: true })
     expect(listPluginSkillEntries(root, './skills').map((e) => e.slug)).toEqual([])
+    mkdirSync(join(root, 'skills'), { recursive: true })
+    writeFileSync(join(root, 'skills', 'invalid-slug!.md'), '# Bad')
+    expect(listPluginSkillEntries(root, './skills')).toEqual([])
+  })
+
+  it('loads slash command hints and skips blank rules and malformed MCP entries', () => {
+    const root = makeDir()
+    mkdirSync(join(root, 'commands'))
+    writeFileSync(
+      join(root, 'commands', 'deploy.md'),
+      '---\ndescription: Deploy\nargumentHint: "<env>"\n---\nRun deploy.',
+    )
+    writeFileSync(
+      join(root, 'mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          broken: null,
+          docs: { command: 'node', args: ['server.js'], env: { A: '1' } },
+        },
+      }),
+    )
+    const slashBundle = {
+      ...bundle(root, true),
+      manifest: {
+        ...bundle(root, true).manifest,
+        contributes: { commands: './commands', mcp: './mcp.json' },
+      },
+    }
+    const slash = loadPluginSlashCommands([slashBundle])
+    expect(slash[0]?.argumentHint).toBe('<env>')
+    expect(loadPluginMcpSpecs([slashBundle]).map((s) => s.serverKey)).toEqual(['docs'])
+    expect(loadPluginMcpSpecs([bundle(root, false)])).toEqual([])
+    const rulesRoot = makeDir()
+    mkdirSync(join(rulesRoot, 'rules'))
+    writeFileSync(join(rulesRoot, 'rules', 'blank.md'), '  \n')
+    const rulesOnly = {
+      ...bundle(rulesRoot, false),
+      manifest: { ...bundle(rulesRoot, false).manifest, contributes: { rules: './rules' } },
+    }
+    expect(loadPluginScopedRuleEntries([rulesOnly])).toEqual([])
+    writeFileSync(
+      join(root, 'mcp-empty-env.json'),
+      JSON.stringify({ mcpServers: { x: { command: 'node', env: { ok: 1 } } } }),
+    )
+    const mcpOnly = {
+      ...slashBundle,
+      manifest: {
+        ...slashBundle.manifest,
+        contributes: { mcp: './mcp-empty-env.json' },
+      },
+    }
+    const transport = loadPluginMcpSpecs([mcpOnly])[0]?.spec.transport
+    expect(transport && 'env' in transport ? transport.env : undefined).toBeUndefined()
+  })
+
+  it('skips bundles with missing dirs, unsafe paths, and unreadable markdown', () => {
+    const root = makeDir()
+    const minimal = {
+      ...bundle(root, true),
+      manifest: {
+        schemaVersion: 1 as const,
+        id: 'empty.bundle',
+        version: '1.0.0',
+        name: 'Empty',
+        description: 'Empty bundle',
+        contributes: {},
+      },
+    } satisfies ActivePluginBundle
+    expect(loadPluginSkills([minimal])).toEqual([])
+    expect(loadPluginSlashCommands([minimal])).toEqual([])
+    expect(loadPluginScopedRuleEntries([minimal])).toEqual([])
+    expect(loadPluginAgents([minimal])).toEqual([])
+    expect(loadPluginHooks([minimal])).toEqual([])
+    expect(loadPluginMcpSpecs([minimal])).toEqual([])
+    const unsafe = {
+      ...minimal,
+      manifest: {
+        ...minimal.manifest,
+        contributes: {
+          commands: '../escape',
+          rules: '../escape',
+          agents: '../escape',
+          hooks: '../escape',
+          mcp: '../escape',
+        },
+      },
+    }
+    expect(loadPluginSlashCommands([unsafe])).toEqual([])
+    expect(loadPluginScopedRuleEntries([unsafe])).toEqual([])
+    expect(loadPluginAgents([unsafe])).toEqual([])
+    expect(loadPluginHooks([unsafe])).toEqual([])
+    expect(loadPluginMcpSpecs([unsafe])).toEqual([])
+    mkdirSync(join(root, 'commands'))
+    const locked = join(root, 'commands', 'locked.md')
+    writeFileSync(locked, '---\ndescription: X\n---\nBody')
+    chmodSync(locked, 0o000)
+    const withCmd = {
+      ...minimal,
+      manifest: { ...minimal.manifest, contributes: { commands: './commands' } },
+    }
+    expect(loadPluginSlashCommands([withCmd])).toEqual([])
+    chmodSync(locked, 0o644)
+    mkdirSync(join(root, 'skills', 'nope!'), { recursive: true })
+    writeFileSync(join(root, 'skills', 'nope!', 'SKILL.md'), '# Skill')
+    expect(listPluginSkillEntries(root, './skills')).toEqual([])
+    writeFileSync(join(root, 'bad-mcp.json'), '{')
+    const badMcp = {
+      ...minimal,
+      manifest: { ...minimal.manifest, contributes: { mcp: './bad-mcp.json' } },
+    }
+    expect(loadPluginMcpSpecs([badMcp])).toEqual([])
+    mkdirSync(join(root, 'agents'))
+    writeFileSync(join(root, 'agents', '!.md'), '# Bad')
+    const withAgents = {
+      ...minimal,
+      manifest: { ...minimal.manifest, contributes: { agents: './agents' } },
+    }
+    expect(loadPluginAgents([withAgents])).toEqual([])
+    const missingHooks = {
+      ...minimal,
+      manifest: { ...minimal.manifest, contributes: { hooks: './missing-hooks.json' } },
+    }
+    expect(loadPluginHooks([missingHooks])).toEqual([])
+  })
+
+  it('ignores hook paths that fail validation or cannot be read', () => {
+    const root = makeDir()
+    const hooks = join(root, 'hooks.json')
+    writeFileSync(hooks, JSON.stringify([{ event: 'beforeTurn', command: 'echo hi' }]))
+    const trusted = bundle(root, true)
+    const withHooks = {
+      ...trusted,
+      manifest: { ...trusted.manifest, contributes: { hooks: '../secrets' } },
+    }
+    expect(loadPluginHooks([withHooks])).toEqual([])
+    expect(loadPluginHooks([trusted])).toHaveLength(1)
   })
 
   it('skips symlinked agent definitions when loading plugin agents', () => {

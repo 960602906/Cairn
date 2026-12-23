@@ -45,11 +45,6 @@ export default defineConfig({
         'apps/desktop/src/main/startup-smoke.ts',
         'apps/desktop/src/main/startup-supervisor.ts',
         'apps/desktop/src/main/startup-window.ts',
-        'apps/desktop/src/main/startup-plugin-wiring.ts',
-        'apps/desktop/src/main/startup-channel-wiring.ts',
-        'apps/desktop/src/main/startup-projects.ts',
-        'apps/desktop/src/main/startup-session-manager.ts',
-        'apps/desktop/src/main/startup-assemble-gateway.ts',
         // 诊断包的 Electron 装配（保存对话框、下载目录、打开文件夹）；纯逻辑在 diagnostics-service.ts
         'apps/desktop/src/main/app-diagnostics.ts',
         // 窗口主题与自绘按钮的 Electron 装配；纯映射在 window-chrome.ts

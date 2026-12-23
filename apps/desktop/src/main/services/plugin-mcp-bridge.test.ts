@@ -147,4 +147,49 @@ describe('plugin-mcp-bridge (M16-01)', () => {
     await bridge.refresh([active])
     expect(vi.mocked(manager.add).mock.calls.length).toBe(addCalls)
   })
+
+  it('falls back to the tool token when MCP tool names sanitize to empty', async () => {
+    const manager = {
+      get: vi.fn(() => ({
+        serverId: 'plugin:acme',
+        status: 'connected' as const,
+        tools: [{ name: '!!!', description: 'Odd', inputSchema: { type: 'object' } }],
+      })),
+      add: vi.fn(),
+      remove: vi.fn(),
+      call: vi.fn(),
+    } as unknown as McpManager
+    const bridge = createPluginMcpBridge({ manager })
+    const root = mkdtempSync(join(tmpdir(), 'cairn-plugin-mcp-empty-'))
+    dirs.push(root)
+    writeFileSync(
+      join(root, 'mcp.json'),
+      JSON.stringify({ mcpServers: { docs: { command: 'node' } } }),
+    )
+    await bridge.refresh([
+      {
+        pluginId: 'acme.docs',
+        installPath: root,
+        executableAllowed: true,
+        capabilities: {
+          skills: [],
+          rules: [],
+          commands: [],
+          agents: [],
+          hookCommands: [],
+          mcpServers: ['docs'],
+          hasExecutable: true,
+        },
+        manifest: {
+          schemaVersion: 1,
+          id: 'acme.docs',
+          version: '1',
+          name: 'Docs',
+          description: 'Docs',
+          contributes: { mcp: './mcp.json' },
+        },
+      },
+    ])
+    expect(bridge.exposures()[0]?.name).toContain('_tool')
+  })
 })
