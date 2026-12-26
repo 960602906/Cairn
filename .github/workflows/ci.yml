@@ -1,0 +1,61 @@
+name: CI
+
+# 帧时间、呈现、启动时间不在这里测：云端机器没有显卡，量出来的数字没有意义。
+# 这些只在参考机上测，见 docs/roadmap.md 的"性能预算"。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一个拉取请求有新提交时，停掉旧的那次
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  check:
+    name: 检查与 release 构建
+    # 带 VS 2022 和 Windows 11 SDK，与 README.md 的环境要求一致；windows-latest 会换成更新的 VS
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 必须在任何 cargo 命令之前：rustup 不会自动安装带平台后缀的工具链
+      - name: 安装 rust-toolchain.toml 指定的工具链
+        run: |
+          $channel = (Select-String rust-toolchain.toml -Pattern '^channel = "(.+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --component clippy,rustfmt --no-self-update
+
+      # 缓存依赖的编译结果，以及下面装的 cargo-deny
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      # 版本与 README.md 一致。缓存里已有同一版本时不会重新编译
+      - name: 安装 cargo-deny
+        run: cargo install cargo-deny --locked --version 0.22.3
+
+      # 后面的检查会自动更新 Cargo.lock，所以先在这里拦住没提交的改动
+      - name: 确认 Cargo.lock 是最新的，并下载依赖
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+
+      - name: 检查
+        run: cargo xtask check
+
+      - name: release 构建
+        run: cargo build --release --locked
