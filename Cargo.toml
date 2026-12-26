@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# 测量用的独立工程，有自己的 Cargo.lock
+exclude = ["prototype"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+cairn-agent = { path = "crates/cairn-agent" }
+cairn-changes = { path = "crates/cairn-changes" }
+cairn-mcp = { path = "crates/cairn-mcp" }
+cairn-model = { path = "crates/cairn-model" }
+cairn-policy = { path = "crates/cairn-policy" }
+cairn-process = { path = "crates/cairn-process" }
+cairn-protocol = { path = "crates/cairn-protocol" }
+cairn-session = { path = "crates/cairn-session" }
+cairn-store = { path = "crates/cairn-store" }
+cairn-tools = { path = "crates/cairn-tools" }
+cairn-ui = { path = "crates/cairn-ui" }
+
+# GPUI 由 gpui-kit 重新导出，并被它锁在 =0.3.0，不要另外声明
+gpui-kit = "=1.1.0"
+
+[profile.release]
+debug = false
+strip = true
+lto = "thin"
+codegen-units = 16

@@ -1,0 +1,15 @@
+[package]
+name = "cairn-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cairn-changes.workspace = true
+cairn-mcp.workspace = true
+cairn-model.workspace = true
+cairn-policy.workspace = true
+cairn-protocol.workspace = true
+cairn-store.workspace = true
+cairn-tools.workspace = true

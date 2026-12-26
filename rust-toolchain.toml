@@ -1,0 +1,5 @@
+[toolchain]
+# 必须写全平台后缀：只写版本号时，rustup 会按本机默认平台选，可能选到 GNU 工具链。
+# 代价是 rustup 不会自动安装它，安装命令见 README.md。
+channel = "1.101.0-x86_64-pc-windows-msvc"
+components = ["clippy", "rustfmt"]

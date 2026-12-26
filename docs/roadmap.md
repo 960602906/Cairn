@@ -266,8 +266,8 @@ M1-02 完成后，以上合并为一条命令：`cargo xtask check`。
 - **目标**：建好 crate 划分，之后的任务各有落点。
 - **交付**：
   - 根 `Cargo.toml` 工作区，成员是第一节架构图里的各 crate，都放在 `crates/` 下；`prototype/` 写进 `exclude`，保持独立。
-  - `rust-toolchain.toml` 固定具体版本号和 `x86_64-pc-windows-msvc`，不写 `stable`。
-  - 依赖版本统一放在 `[workspace.dependencies]`，GPUI 与 gpui-kit 用 `=` 锁死；提交 `Cargo.lock`。
+  - `rust-toolchain.toml` 固定具体版本号和 `x86_64-pc-windows-msvc`，不写 `stable`。两者要写成一个完整名字 `1.101.0-x86_64-pc-windows-msvc`：只写版本号时，默认平台是 GNU 的机器会用上 GNU 工具链。完整名字 rustup 不会自动安装，新机器和云端要先执行一次 `rustup toolchain install`，命令写在根 `README.md`。
+  - 依赖版本统一放在 `[workspace.dependencies]`，gpui-kit 用 `=` 锁死；GPUI 由 gpui-kit 重新导出，并被它锁在 `=0.3.0`，不另外声明。提交 `Cargo.lock`。
   - release 配置沿用原型：`lto = "thin"`、`strip = true`。
   - `crates/cairn` 能打开一个空窗口。根 `README.md` 写上环境要求、构建和运行命令。
 - **验收**：

@@ -1,0 +1,10 @@
+[package]
+name = "cairn-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cairn-protocol.workspace = true
+cairn-session.workspace = true
