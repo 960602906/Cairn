@@ -45,7 +45,7 @@ cargo build --release
 cargo xtask check
 ```
 
-依次检查格式、clippy、测试、许可证与安全公告、crate 分层，最后列出每一步是否通过。推送到 `main` 和提拉取请求时，云端会再跑一遍。
+依次检查格式、clippy、测试、许可证与安全公告、crate 分层，最后列出每一步是否通过。推送到 `main` 和提拉取请求时，云端会再跑一遍；只改文档的推送除外。
 
 - 许可证与安全公告一步要联网更新公告库。规则在 `deny.toml`。
 - 分层规则在 `xtask/src/layers.rs`。如果 `cargo` 直接报 `cyclic package dependency`，说明有 crate 依赖了它的上层，按报错里列出的环去改。

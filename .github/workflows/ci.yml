@@ -6,6 +6,10 @@ name: CI
 on:
   push:
     branches: [main]
+    # 仓库是私有的，Windows 机器按两倍计分钟数，只改文档的推送不值得跑
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   pull_request:
   workflow_dispatch:
 
