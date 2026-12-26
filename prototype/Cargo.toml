@@ -1,0 +1,42 @@
+[package]
+name = "cairn-prototype"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "只用于验证 GPUI 能否满足 Cairn 需求的测量原型，不是产品代码。"
+
+[dependencies]
+gpui-kit = { version = "=1.1.0", features = [
+    # 帧事件记录，基准用它取每一帧的时间
+    "profiler",
+    "tree-sitter-bash",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-typescript",
+] }
+image = { version = "=0.25.10", default-features = false }
+log = "=0.4.35"
+raw-window-handle = "=0.6.2"
+serde_json = "=1.0.157"
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
+
+[profile.release]
+debug = false
+strip = true
+lto = "thin"
+codegen-units = 16
