@@ -4,7 +4,7 @@
 
 ## 环境
 
-- Rust `stable-x86_64-pc-windows-msvc`
+- Rust 版本跟随仓库根目录的 `rust-toolchain.toml`，安装命令见[根 README](../README.md)
 - Visual Studio 2022 Build Tools（C++ 工作负载）和 Windows 11 SDK（release 构建要用其中的 `fxc.exe`）
 
 ## 运行
