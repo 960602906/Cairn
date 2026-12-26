@@ -1,11 +1,14 @@
 // release 构建不带控制台窗口；结果一律写文件。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aurora;
 mod bench;
 mod chat;
+mod corners;
 mod effects;
 #[cfg(test)]
 mod input_tests;
+mod present;
 mod session;
 mod sys;
 
@@ -16,6 +19,8 @@ use std::{
 };
 
 use chat::ChatView;
+use corners::Corners;
+use effects::Switches;
 use gpui_kit::{
     AppContext as _, AsyncApp, Bounds, Entity, Focusable as _, TitlebarOptions,
     WindowBackgroundAppearance, WindowBounds, WindowOptions,
@@ -63,7 +68,7 @@ struct Options {
     seconds: u64,
     out: PathBuf,
     backdrop: WindowBackgroundAppearance,
-    effects: bool,
+    demo: Option<String>,
 }
 
 fn options() -> Options {
@@ -73,7 +78,7 @@ fn options() -> Options {
         seconds: 60,
         out: "bench-output".into(),
         backdrop: WindowBackgroundAppearance::Opaque,
-        effects: false,
+        demo: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -83,7 +88,8 @@ fn options() -> Options {
             "--turns" => options.turns = value().parse().expect("--turns 需要整数"),
             "--seconds" => options.seconds = value().parse().expect("--seconds 需要整数"),
             "--out" => options.out = value().into(),
-            "--effects" => options.effects = true,
+            "--effects" => options.demo = Some("effects".into()),
+            "--demo" => options.demo = Some(value()),
             "--backdrop" => {
                 options.backdrop = match value().as_str() {
                     "mica" => WindowBackgroundAppearance::MicaBackdrop,
@@ -99,9 +105,36 @@ fn options() -> Options {
     options
 }
 
-/// `--effects`：供人看的演示，特效全开，卡片轮流进出场。
-async fn demo(view: Entity<ChatView>, cx: &mut AsyncApp) {
-    view.update(cx, |view, _| view.effects.set(effects::Switches::ALL));
+/// 供人看的演示，不测量。
+async fn demo(name: &str, view: Entity<ChatView>, cx: &mut AsyncApp) {
+    let on = match name {
+        // 特效全开，卡片轮流进出场
+        "effects" => Switches::ALL,
+        // 极光布局，两层整窗贴图；流式文字从绿色冷却
+        "aurora" => Switches {
+            scene: true,
+            layers: 2,
+            cooling: true,
+            ..Switches::OFF
+        },
+        other => panic!("未知演示 {other}"),
+    };
+    view.update(cx, |view, cx| {
+        view.effects.set(on);
+        cx.notify();
+    });
+    if on.cooling {
+        view.update(cx, |view, _| view.start_stream(40));
+        while view.update(cx, |view, cx| {
+            cx.notify();
+            view.stream_chars(3, cx)
+        }) {
+            cx.background_executor()
+                .timer(Duration::from_millis(33))
+                .await;
+        }
+        return;
+    }
     for card in (0..effects::CARDS).cycle() {
         view.update(cx, |view, cx| {
             let shown = &mut view.effects.shown[card];
@@ -125,9 +158,15 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let effects = options.effects || options.bench.as_deref() == Some("effects");
+            let bench = options.bench.as_deref();
+            let maximized = matches!(bench, Some("aurora" | "aurora-cold"))
+                || options.demo.as_deref() == Some("aurora");
+            let dark = options.demo.is_some() || maximized || bench == Some("effects");
+            if matches!(bench, Some("frames" | "effects" | "aurora" | "aurora-cold")) {
+                present::install();
+            }
             let translucent = options.backdrop != WindowBackgroundAppearance::Opaque;
-            if effects || translucent {
+            if dark || translucent {
                 Theme::change(ThemeMode::Dark, None, cx);
             }
             if translucent {
@@ -140,12 +179,13 @@ fn main() {
                 }
             })
             .detach();
+            let bounds = Bounds::centered(None, size(px(1200.), px(860.)), cx);
             let mut window_options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1200.), px(860.)),
-                    cx,
-                ))),
+                window_bounds: Some(if maximized {
+                    WindowBounds::Maximized(bounds)
+                } else {
+                    WindowBounds::Windowed(bounds)
+                }),
                 window_background: options.backdrop,
                 titlebar: Some(TitlebarOptions {
                     title: Some("Cairn GPUI 验证原型".into()),
@@ -156,6 +196,12 @@ fn main() {
             if options.bench.is_some() {
                 // GPUI 默认把失去焦点的窗口限到 30 帧；测量时关掉，免得中途切走窗口就作废。
                 window_options.inactive_frame_interval = None;
+            }
+            if options.demo.as_deref() == Some("corners") {
+                gpui_kit::open_window(window_options, cx, |_, cx| cx.new(|_| Corners::new()))
+                    .detach();
+                cx.activate(true);
+                return;
             }
             let turns = options.turns;
             let opened = gpui_kit::open_window(window_options, cx, move |window, cx| {
@@ -169,17 +215,22 @@ fn main() {
                 let (window, view) = opened.await.expect("open window");
                 let out = options.out;
                 match options.bench.as_deref() {
-                    None if effects => demo(view, cx).await,
-                    None => {}
-                    Some("frames" | "effects") => window
+                    None => {
+                        if let Some(name) = options.demo {
+                            demo(&name, view, cx).await
+                        }
+                    }
+                    Some(name @ ("frames" | "effects" | "aurora" | "aurora-cold")) => window
                         .update(cx, |_, window, cx| {
-                            bench::frames(view, turns, effects, out, window, cx)
+                            bench::frames(view, turns, name, out, window, cx)
                         })
                         .expect("window closed"),
                     Some("startup") => {
                         bench::startup(turns, out, frames.expect("enabled above"), cx).await
                     }
-                    Some("idle") => bench::idle(view, turns, options.seconds, out, cx).await,
+                    Some("idle") => {
+                        bench::idle(view, window, turns, options.seconds, out, cx).await
+                    }
                     Some("input") => bench::input(view, window, out, cx).await,
                     Some(other) => panic!("未知基准 {other}"),
                 }

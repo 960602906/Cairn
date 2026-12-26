@@ -9,6 +9,8 @@ use gpui_kit::{
 };
 use image::{Frame, Rgba, RgbaImage};
 
+use crate::aurora;
+
 pub const CARDS: usize = 6;
 
 /// 哪些效果开着。
@@ -18,6 +20,12 @@ pub struct Switches {
     pub glow: bool,
     pub cards: bool,
     pub fade: bool,
+    /// 换成"极光"方向的整窗布局
+    pub scene: bool,
+    /// 整窗极光贴图的层数，只在 scene 里有效
+    pub layers: usize,
+    /// 流式文字按到达时间从绿色冷却成正文色
+    pub cooling: bool,
 }
 
 impl Switches {
@@ -26,12 +34,16 @@ impl Switches {
         glow: false,
         cards: false,
         fade: false,
+        scene: false,
+        layers: 0,
+        cooling: false,
     };
     pub const ALL: Self = Self {
         aurora: true,
         glow: true,
         cards: true,
         fade: true,
+        ..Self::OFF
     };
 }
 
@@ -41,6 +53,7 @@ pub struct Effects {
     pub moving: bool,
     pub shown: [bool; CARDS],
     blobs: Vec<Arc<RenderImage>>,
+    pub curtains: Vec<Arc<RenderImage>>,
 }
 
 impl Effects {
@@ -50,13 +63,18 @@ impl Effects {
             moving: true,
             shown: [false; CARDS],
             blobs: Vec::new(),
+            curtains: Vec::new(),
         }
     }
 
     pub fn set(&mut self, on: Switches) {
         self.on = on;
-        if on.aurora && self.blobs.is_empty() {
+        // 极光布局一打开就备好全部贴图，生成贴图的时间不算在后面任何一段里
+        if (on.aurora || on.scene) && self.blobs.is_empty() {
             self.blobs = [0.62, 0.78, 0.52, 0.92].map(blob).into();
+        }
+        if on.scene && self.curtains.is_empty() {
+            self.curtains = aurora::textures().into();
         }
     }
 

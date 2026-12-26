@@ -6,12 +6,15 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 use windows::Win32::{
-    Foundation::{FILETIME, HWND},
+    Foundation::{CloseHandle, FILETIME, HLOCAL, HWND, LocalFree},
     Graphics::{
         Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
         Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW},
     },
     System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+        },
         Performance::{
             PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
             PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
@@ -21,7 +24,11 @@ use windows::Win32::{
             K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
         },
         SystemInformation::GetSystemTimePreciseAsFileTime,
-        Threading::{GetCurrentProcess, GetProcessTimes},
+        Threading::{
+            GetCurrentProcess, GetProcessTimes, GetThreadDescription, OpenThread,
+            THREAD_QUERY_LIMITED_INFORMATION,
+        },
+        WindowsProgramming::QueryThreadCycleTime,
     },
     UI::{
         Input::Ime::{CANDIDATEFORM, ImmGetCandidateWindow, ImmGetContext, ImmReleaseContext},
@@ -53,6 +60,40 @@ pub fn process_times() -> (Duration, Duration) {
             Duration::from_nanos(now.saturating_sub(ticks(created)) * 100),
             Duration::from_nanos((ticks(kernel) + ticks(user)) * 100),
         )
+    }
+}
+
+/// 本进程每个线程至今用掉的处理器周期（线程号 → 名字、周期数），以及此刻的时间戳计数。
+/// 周期数不受系统计时粒度影响；两次相减再除以时间戳计数之差，就是占单核的比例。
+pub fn thread_cycles() -> (HashMap<u32, (String, u64)>, u64) {
+    let mut threads = HashMap::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).expect("thread snapshot");
+        let mut entry = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut more = Thread32First(snapshot, &mut entry).is_ok();
+        while more {
+            if entry.th32OwnerProcessID == std::process::id()
+                && let Ok(thread) =
+                    OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, entry.th32ThreadID)
+            {
+                let mut name = String::new();
+                if let Ok(text) = GetThreadDescription(thread) {
+                    name = text.to_string().unwrap_or_default();
+                    LocalFree(Some(HLOCAL(text.0.cast())));
+                }
+                let mut cycles = 0;
+                if QueryThreadCycleTime(thread, &mut cycles).is_ok() {
+                    threads.insert(entry.th32ThreadID, (name, cycles));
+                }
+                let _ = CloseHandle(thread);
+            }
+            more = Thread32Next(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+        (threads, std::arch::x86_64::_rdtsc())
     }
 }
 

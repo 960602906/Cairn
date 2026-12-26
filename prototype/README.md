@@ -21,7 +21,7 @@ cargo build --release
 
 不带参数就是可以手动操作的窗口，加载 2000 轮会话并停在底部；在输入框里回车会触发一段模拟的流式回答。
 
-看特效演示（可再加 `--backdrop mica`、`mica-alt`、`acrylic` 或 `transparent` 换窗口背景）：
+看演示：`--effects` 是特效全开，`--demo aurora` 是极光布局加流式文字冷却变色，`--demo corners` 是圆角面板裁剪的三种做法（可再加 `--backdrop mica`、`mica-alt`、`acrylic` 或 `transparent` 换窗口背景）：
 
 ```powershell
 .\target\release\cairn-prototype.exe --effects
@@ -35,8 +35,10 @@ cargo build --release
 |---|---|---|
 | `cairn-prototype.exe --bench frames` | 跟随底部、停在历史、滚动、随机跳转时的帧时间与视口位移，约 1 分钟 | `frames.json`、`frames-*.csv` |
 | `cairn-prototype.exe --bench effects` | 同样的流式与滚动，先不开特效、再全开、再逐个单开；最后停住特效看是否还在重绘，约 80 秒 | `effects.json`、`frames-*.csv` |
+| `cairn-prototype.exe --bench aurora` | 最大化窗口，铺满整窗的两层极光贴图开与不开并列；末尾有更多层和故意卡顿两段对照，约 60 秒 | `aurora.json` |
+| `cairn-prototype.exe --bench aurora-cold` | 每段前静置 10 秒让显卡降频，再测普通界面、极光布局、极光贴图，约 65 秒 | `aurora-cold.json` |
 | `cairn-prototype.exe --bench startup` | 进程创建到首帧提交，每跑一次追加一行 | `startup.jsonl` |
-| `cairn-prototype.exe --bench idle` | 空闲 60 秒的 CPU 与内存 | `idle.json` |
+| `cairn-prototype.exe --bench idle` | 空闲 60 秒的 CPU（按线程）与内存，再最小化 15 秒；各语言高亮规则的编译耗时 | `idle.json` |
 | `cairn-prototype.exe --bench input` | 输入框增高、候选窗坐标是否跟随光标 | `input.json` |
 
 可选参数：`--turns 2000`、`--seconds 60`、`--out bench-output`。
@@ -51,6 +53,9 @@ cargo test
 
 - `signal_to_submit_ms`：从系统的垂直同步信号到这一帧提交完成。包含主线程排队，是判定用的"帧时间"。不含 GPU 执行和桌面合成。
 - `present_interval_ms`：相邻两次提交的间隔，漏掉一次刷新就会变成两倍，GPU 跟不上也会反映在这里。
+- `on_screen.screen`：交换链自己的统计。`missed_refreshes` 是屏幕刷新了但没换上新画面的次数，`interval_ms` 是相邻两次换画面的间隔。
+- `on_screen.submit_to_gpu_done_ms`：提交后显卡多久画完；`gpu_done_by_clock` 按当时的显卡核心频率分开。显卡降频时同样的画面会慢几倍，比较两段前先看频率是否相同。
+- 这几项靠在本进程里包一层 `Present` 取得，只在基准模式启用，见 `src/present.rs`。
 - `max_shift_px`：看得见的行边界偏离预期位置的最大距离。停在历史时预期不动，滚动时预期正好移动滚轮给的距离。
 - `max_tail_gap_px`：跟随底部时，最后一行底边离视口底边的最大距离。
 

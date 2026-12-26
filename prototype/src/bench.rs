@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::{
     AnyWindowHandle, App, AsyncApp, Entity, ListOffset, PlatformInput, ScrollDelta, ScrollEvent,
     Window,
-    component::input::TextareaState,
+    component::{highlighter::SyntaxHighlighter, input::TextareaState},
     point,
     profiler::{self, FrameEvent, FrameTimingCollector},
     px,
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use crate::{
     chat::ChatView,
     effects::{CARDS, Switches},
+    present,
     session::Rng,
     sys::{self, GpuMeter},
 };
@@ -36,8 +37,14 @@ enum Action {
     Hold,
     /// 每帧滚动固定像素（正数向上），底部持续追加
     Scroll(f32),
-    /// 每 12 帧跳到一个随机位置，底部持续追加
+    /// 每 12 帧直接跳到一个随机位置，底部持续追加
     Jump,
+    /// 同上，但等目标附近的行解析完再跳
+    PreparedJump,
+    /// 不动也不重绘，等 [`REST`] 这么久
+    Rest,
+    /// 同 Follow，但每 60 帧故意卡住主线程 25ms
+    Hitch,
 }
 
 struct Phase {
@@ -77,6 +84,7 @@ const CONVERSATION: &[Phase] = &[
     phase("scroll_up", Action::Scroll(60.), 8, 720, OFF),
     phase("scroll_down", Action::Scroll(-60.), 8, 300, OFF),
     phase("jump", Action::Jump, 8, 480, OFF),
+    phase("jump_prepared", Action::PreparedJump, 8, 480, OFF),
 ];
 
 /// 同样的动作，先不开特效、再全开，最后逐个单开
@@ -120,8 +128,62 @@ const EFFECTS: &[Phase] = &[
     phase("all_again", Action::Follow, 8, 120, ALL),
 ];
 
-/// 一行在窗口里的上下边。
-#[derive(Clone, Copy)]
+/// 极光最坏情况：窗口最大化，布局不变，只切换整窗贴图。先用很重的画面把显卡频率顶上去，
+/// 再测，这样开与不开是在同样的频率下比。
+/// 末尾两段是对照：更多层看余量；故意卡顿看测量抓不抓得到丢帧。
+const AURORA: &[Phase] = &[
+    phase("settle", Action::Settle, 0, 120, SCENE),
+    phase(
+        "warm_up",
+        Action::Follow,
+        8,
+        240,
+        Switches {
+            layers: 32,
+            ..SCENE
+        },
+    ),
+    phase("follow_off", Action::Follow, 8, 480, SCENE),
+    phase("follow_aurora", Action::Follow, 8, 600, AURORA_2),
+    phase("scroll_off", Action::Scroll(60.), 8, 480, SCENE),
+    phase("scroll_aurora", Action::Scroll(60.), 8, 600, AURORA_2),
+    phase("aurora_and_all", Action::Follow, 8, 360, AURORA_ALL),
+    phase(
+        "layers_16",
+        Action::Follow,
+        8,
+        240,
+        Switches {
+            layers: 16,
+            ..SCENE
+        },
+    ),
+    phase("hitch_control", Action::Hitch, 8, 240, SCENE),
+];
+
+/// 每段之前先静置，让显卡降到空闲频率：这才是平时用起来的样子。
+/// 依次是普通界面、极光布局不带贴图、极光布局带两层贴图（拉长，看低频会持续多久）。
+const AURORA_COLD: &[Phase] = &[
+    phase("settle", Action::Settle, 0, 120, SCENE),
+    phase("rest_1", Action::Rest, 0, 1, OFF),
+    phase("cold_plain", Action::Follow, 8, 300, OFF),
+    phase("rest_2", Action::Rest, 0, 1, SCENE),
+    phase("cold_off", Action::Follow, 8, 300, SCENE),
+    phase("rest_3", Action::Rest, 0, 1, SCENE),
+    phase("cold_aurora", Action::Follow, 8, 900, AURORA_2),
+];
+
+const REST: Duration = Duration::from_secs(10);
+const AURORA_ALL: Switches = Switches {
+    scene: true,
+    layers: 2,
+    cooling: true,
+    ..ALL
+};
+const SCENE: Switches = Switches { scene: true, ..OFF };
+const AURORA_2: Switches = Switches { layers: 2, ..SCENE };
+
+/// 一行在窗口里的上下边。#[derive(Clone, Copy)]
 struct Edge {
     row: usize,
     top: f32,
@@ -156,6 +218,10 @@ struct Bench {
     collector: FrameTimingCollector,
     phase: usize,
     frame: usize,
+    /// 上一帧刚跳转过，这一帧的位置本来就要变
+    jumped: bool,
+    jump_requested: usize,
+    longest_jump_wait: usize,
     rng: Rng,
     previous: Vec<Edge>,
     tail_height: Option<f32>,
@@ -165,11 +231,11 @@ struct Bench {
     report: Value,
 }
 
-fn round(value: f64) -> f64 {
+pub fn round(value: f64) -> f64 {
     (value * 1000.).round() / 1000.
 }
 
-fn stats(mut values: Vec<f64>) -> Value {
+pub fn stats(mut values: Vec<f64>) -> Value {
     if values.is_empty() {
         return Value::Null;
     }
@@ -185,7 +251,7 @@ fn stats(mut values: Vec<f64>) -> Value {
     })
 }
 
-fn ms(duration: Duration) -> f64 {
+pub fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.
 }
 
@@ -226,7 +292,7 @@ impl Bench {
 
         let geometry = &mut self.geometry;
         geometry.samples += 1;
-        if action == Action::Follow {
+        if matches!(action, Action::Follow | Action::Hitch) {
             geometry.lost_follow_frames += usize::from(!following);
             if let Some(tail) = view.list.bounds_for_item(last) {
                 let gap = (tail.bottom().as_f32() - bottom).abs();
@@ -282,21 +348,25 @@ impl Bench {
         self.tail_height = None;
         self.geometry = Geometry::default();
         self.active_frames = 0;
+        self.longest_jump_wait = 0;
         self.gpu.sample();
         self.phase_started = (Instant::now(), sys::process_times().1);
         self.view
             .update(cx, |view, _| view.effects.set(phase.effects));
-        if phase.action != Action::Settle {
-            self.view.update(cx, |view, _| {
+        if !matches!(phase.action, Action::Settle | Action::Rest) {
+            self.view.update(cx, |view, cx| {
                 view.start_stream(200);
                 match phase.action {
-                    Action::Follow => view.list.set_follow_mode(gpui_kit::FollowMode::Tail),
+                    Action::Follow | Action::Hitch => {
+                        view.list.set_follow_mode(gpui_kit::FollowMode::Tail)
+                    }
                     // 离底部 200 行，确保追加的内容在视口之外
                     Action::Hold | Action::Scroll(_) if view.list.is_following_tail() => {
-                        view.list.scroll_to(ListOffset {
+                        let target = ListOffset {
                             item_ix: view.rows.len().saturating_sub(200),
                             offset_in_item: px(40.),
-                        })
+                        };
+                        view.jump_to(target, cx)
                     }
                     _ => {}
                 }
@@ -309,6 +379,7 @@ impl Bench {
         let mut draw = Vec::new();
         let mut present = Vec::new();
         let mut intervals = Vec::new();
+        let mut signals = Vec::new();
         let mut refresh = None;
         let mut pending = None;
         let mut previous_present: Option<Instant> = None;
@@ -329,6 +400,7 @@ impl Bench {
                     let interval = previous_present
                         .replace(timing.present_start)
                         .map(|at| ms(timing.present_start.duration_since(at)));
+                    signals.extend(drawn.signal_at.map(|at| (timing.present_start, at)));
                     signal_to_submit.extend(total);
                     intervals.extend(interval);
                     draw.push(ms(drawn.draw_duration()));
@@ -349,6 +421,11 @@ impl Bench {
                 }
             }
         }
+        let taken = present::take();
+        if phase.action == Action::Rest {
+            // 静置期间最后一次换画面不能当下一段的起点
+            present::forget_shown();
+        }
         let refresh_ms = refresh.map_or(1000. / 60., ms);
         let over = signal_to_submit.iter().filter(|v| **v > refresh_ms).count();
         let long = intervals.iter().filter(|v| **v > refresh_ms * 1.5).count();
@@ -364,6 +441,8 @@ impl Bench {
             "draw_ms": stats(draw),
             "present_call_ms": stats(present),
             "present_interval_ms": stats(intervals),
+            "on_screen": present::summarize(&taken, &signals),
+            "longest_jump_wait_frames": self.longest_jump_wait,
             "frames_over_budget": over,
             "intervals_over_1_5_refresh": long,
             "window_active_frames": self.active_frames,
@@ -387,12 +466,16 @@ impl Bench {
         }));
     }
 
+    fn resting(&self) -> bool {
+        self.plan[self.phase].action == Action::Rest
+    }
+
     /// 返回 false 表示全部跑完。
     fn step(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let mut phase = &self.plan[self.phase];
         if self.frame > 0 {
-            // 跳转阶段：跳转当帧位置本来就要变，只看跳完之后内容还动不动。
-            if phase.action == Action::Jump && (self.frame - 1) % 12 == 0 {
+            // 跳转当帧位置本来就要变，只看跳完之后内容还动不动。
+            if std::mem::take(&mut self.jumped) {
                 self.previous.clear();
             }
             self.measure(phase.action, cx);
@@ -425,7 +508,16 @@ impl Bench {
                 view.effects.shown[card] = !view.effects.shown[card];
             });
         }
+        if self.view.read(cx).is_jumping() {
+            let waited = self.frame - self.jump_requested;
+            self.longest_jump_wait = self.longest_jump_wait.max(waited);
+            self.jumped = self.view.update(cx, |view, cx| view.finish_jump(cx));
+        }
         match phase.action {
+            // 还在等目标行备好
+            Action::Scroll(_) if self.jumped || self.view.read(cx).is_jumping() => {
+                self.previous.clear();
+            }
             Action::Scroll(delta) => {
                 // 走真实的滚轮事件路径，而不是直接改滚动位置。
                 let position = self.view.read(cx).list.viewport_bounds().center();
@@ -445,7 +537,19 @@ impl Bench {
                     item_ix: row,
                     offset_in_item: px(0.),
                 });
+                self.jumped = true;
             }
+            Action::PreparedJump if self.frame % 12 == 0 => {
+                self.jump_requested = self.frame;
+                self.view.update(cx, |view, cx| {
+                    let target = ListOffset {
+                        item_ix: self.rng.below(view.rows.len() - 50),
+                        offset_in_item: px(0.),
+                    };
+                    view.jump_to(target, cx);
+                });
+            }
+            Action::Hitch if self.frame % 60 == 30 => std::thread::sleep(Duration::from_millis(25)),
             _ => {}
         }
         self.view.update(cx, |_, cx| cx.notify());
@@ -466,13 +570,30 @@ fn session_info(view: &Entity<ChatView>, turns: usize, cx: &App) -> Value {
 fn schedule(bench: Rc<RefCell<Bench>>, window: &mut Window) {
     window.on_next_frame(move |window, cx| {
         if bench.borrow_mut().step(window, cx) {
-            schedule(bench, window);
+            if bench.borrow().resting() {
+                let handle = Window::window_handle(window);
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(REST).await;
+                    handle
+                        .update(cx, |_, window, _| {
+                            schedule(bench, window);
+                            // 静置时不会有新的帧，得自己要一帧
+                            window.refresh();
+                        })
+                        .expect("window closed");
+                })
+                .detach();
+            } else {
+                schedule(bench, window);
+            }
             return;
         }
         let mut bench = bench.borrow_mut();
         let mut report = std::mem::take(&mut bench.report);
         report["phases"] = Value::Array(std::mem::take(&mut bench.results));
+        report["rejected_colors"] = json!(bench.view.read(cx).rejected_colors);
         report["markdown_views"] = json!(bench.view.read(cx).markdown_views());
+        report["viewport_at_end"] = json!(format!("{:?}", window.viewport_size()));
         report["log"] = json!(crate::take_log());
         let (view, out, file) = (bench.view.clone(), bench.out.clone(), bench.file);
         let handle = Window::window_handle(window);
@@ -501,11 +622,18 @@ fn schedule(bench: Rc<RefCell<Bench>>, window: &mut Window) {
 pub fn frames(
     view: Entity<ChatView>,
     turns: usize,
-    effects: bool,
+    bench: &str,
     out: PathBuf,
     window: &mut Window,
     cx: &App,
 ) {
+    let (plan, file) = match bench {
+        "frames" => (CONVERSATION, "frames.json"),
+        "effects" => (EFFECTS, "effects.json"),
+        "aurora" => (AURORA, "aurora.json"),
+        "aurora-cold" => (AURORA_COLD, "aurora-cold.json"),
+        other => panic!("没有逐帧基准 {other}"),
+    };
     let report = json!({
         "session": session_info(&view, turns, cx),
         "display": sys::display_environment(),
@@ -513,12 +641,8 @@ pub fn frames(
         "scale_factor": window.scale_factor(),
     });
     let bench = Bench {
-        plan: if effects { EFFECTS } else { CONVERSATION },
-        file: if effects {
-            "effects.json"
-        } else {
-            "frames.json"
-        },
+        plan,
+        file,
         gpu: GpuMeter::new(),
         phase_started: (Instant::now(), Duration::ZERO),
         view,
@@ -526,6 +650,9 @@ pub fn frames(
         collector: FrameTimingCollector::new(),
         phase: 0,
         frame: 0,
+        jumped: false,
+        jump_requested: 0,
+        longest_jump_wait: 0,
         rng: Rng(7),
         previous: Vec::new(),
         tail_height: None,
@@ -577,6 +704,7 @@ pub async fn startup(
 /// 会话已加载、输入框有焦点（光标在闪）、没有任何输入，持续 `seconds` 秒。
 pub async fn idle(
     view: Entity<ChatView>,
+    window: AnyWindowHandle,
     turns: usize,
     seconds: u64,
     out: PathBuf,
@@ -585,6 +713,19 @@ pub async fn idle(
     cx.background_executor().timer(Duration::from_secs(5)).await;
     let mut report = measure_idle(seconds, cx).await;
     report["session"] = cx.update(|cx| session_info(&view, turns, cx));
+    window
+        .update(cx, |_, window, _| window.minimize_window())
+        .expect("window closed");
+    cx.background_executor().timer(Duration::from_secs(2)).await;
+    report["minimized"] = measure_idle(seconds.min(15), cx).await;
+    // 语法高亮第一次遇到某种语言时，主线程要花多久编译它的规则
+    report["highlighter_build_ms"] = ["rust", "typescript", "python", "bash", "json"]
+        .map(|language| {
+            let started = Instant::now();
+            drop(SyntaxHighlighter::new(language));
+            json!({ language: round(ms(started.elapsed())) })
+        })
+        .into();
     write_json(&out, "idle.json", &report);
     cx.update(|cx| cx.quit());
 }
@@ -596,11 +737,23 @@ async fn measure_idle(seconds: u64, cx: &mut AsyncApp) -> Value {
     let mut gpu = GpuMeter::new();
     let started = Instant::now();
     let (_, cpu_before) = sys::process_times();
+    let (threads_before, tsc_before) = sys::thread_cycles();
     cx.background_executor()
         .timer(Duration::from_secs(seconds))
         .await;
     let (_, cpu_after) = sys::process_times();
+    let (threads_after, tsc_after) = sys::thread_cycles();
     let wall = started.elapsed();
+    let mut threads: Vec<(f64, String)> = threads_after
+        .into_iter()
+        .map(|(id, (name, cycles))| {
+            let before = threads_before.get(&id).map_or(0, |(_, cycles)| *cycles);
+            let share = (cycles - before) as f64 / (tsc_after - tsc_before) as f64 * 100.;
+            (share, format!("{name}#{id}"))
+        })
+        .collect();
+    threads.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let all_threads: f64 = threads.iter().map(|(share, _)| share).sum();
     let draws = collector
         .collect_unseen()
         .iter()
@@ -609,6 +762,12 @@ async fn measure_idle(seconds: u64, cx: &mut AsyncApp) -> Value {
     json!({
         "wall_s": round(wall.as_secs_f64()),
         "cpu": cpu_share(cpu_after - cpu_before, wall),
+        "cycles_percent_of_one_core": round(all_threads),
+        "busiest_threads": threads
+            .iter()
+            .take(6)
+            .map(|(share, name)| json!({ "thread": name, "percent_of_one_core": round(*share) }))
+            .collect::<Vec<_>>(),
         "gpu_3d": gpu.sample(),
         "frames_drawn": draws,
         "memory_before": memory_before,
@@ -624,6 +783,7 @@ fn cpu_share(cpu: Duration, wall: Duration) -> Value {
         "percent_of_machine": round(one_core / threads as f64),
     })
 }
+
 fn hwnd(window: &Window) -> isize {
     match HasWindowHandle::window_handle(window)
         .expect("window handle")
