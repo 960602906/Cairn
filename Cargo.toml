@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
+# 不带 -p 时 `cargo build` 和 `cargo run` 只管主程序，不碰开发工具
+default-members = ["crates/cairn"]
 # 测量用的独立工程，有自己的 Cargo.lock
 exclude = ["prototype"]
 
@@ -25,6 +27,7 @@ cairn-ui = { path = "crates/cairn-ui" }
 
 # GPUI 由 gpui-kit 重新导出，并被它锁在 =0.3.0，不要另外声明
 gpui-kit = "=1.1.0"
+serde_json = "1.0.157"
 
 [profile.release]
 debug = false
