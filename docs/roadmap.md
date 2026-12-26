@@ -69,9 +69,17 @@ cairn-process           受 Job Object 管束的子进程，供 cairn-tools 和 
 另有只用于开发的 `cairn-testkit`（假数据、模拟模型）、`cairn-gallery`（组件陈列）、`cairn-bench`（性能门禁）和 `xtask`（开发命令）。
 
 1. **层间只传类型化消息。** 上层发命令，下层回事件，类型都定义在 `cairn-protocol`。不跨层共享可变状态。
-   - 最下面两个 crate 谁都可以依赖，它们不依赖任何层。
+   - 只能沿图里的线依赖下一层，不能跨层。例外是 `cairn`：它负责组装，可以依赖任何一层。
+   - 最下面两个 crate 除 `cairn-ui` 外谁都可以依赖，它们不依赖任何层，也不互相依赖。
    - `cairn-ui` 只依赖 `cairn-session` 和 `cairn-protocol`，读写设置也通过命令。
    - 同一层的 crate 不互相依赖。需要配合时，由上层把接口传进去。
+   - 只用于开发的 crate：
+     - `cairn-testkit` 只依赖最下面两个。它们之上的产品 crate 只能在测试里（`[dev-dependencies]`）用它；M2-01 的 `--demo` 需要例外，做那条任务时再登记。
+     - `cairn-gallery` 依赖 `cairn-ui`、`cairn-testkit` 和最下面两个。
+     - `cairn-bench` 要单独测每一层，可以依赖 `cairn` 以外的所有产品 crate 和 `cairn-testkit`。
+     - `xtask` 不依赖工作区里的任何 crate，需要时用 `cargo` 启动它们。
+     - 除 `cairn-testkit` 外，它们不被任何 crate 依赖。
+   - 以上由 `cargo xtask check` 的分层检查保证。新增 crate 或依赖边时，先改这里，再改 `xtask/src/layers.rs` 里的规则表。
 2. **界面线程只绘制。** 文件、网络、数据库、解析、差异计算都在后台线程。
 3. **状态只追加、增量更新。** 会话是一条事件日志。新事件只改动受影响的部分，不重算整段会话。旧版在 Windows 上全量归约一个 2000 轮会话要 8.7 秒，用快照打开是 36 毫秒（旧版 `scripts/perf-baseline.json`），所以快照从第一天就要有。
 4. **流式输出只重新解析变化的段落。** gpui-kit 的 `TextViewState::push_str` 已经是只重解析最后一块，不要绕过它整段重设。
@@ -279,18 +287,21 @@ M1-02 完成后，以上合并为一条命令：`cargo xtask check`。
 
 #### M1-02 质量检查与持续集成
 
-- [ ] 状态：未开始
+- [ ] 状态：本地部分已完成，云端还没跑通
 - **目标**：一条命令检查全部质量要求，云端自动跑。
 - **交付**：
-  - `cargo xtask check`：依次执行格式、clippy、测试、许可证、分层检查。
-  - `deny.toml`：只放行宽松许可证。原型的五百多个依赖里只有 `option-ext`（MPL-2.0）不是宽松许可证，它只在构建时用到，不进可执行文件；对它单独开例外并写明原因。
-  - 分层检查：读 `cargo metadata`，crate 之间出现架构图以外的依赖就失败。
+  - `cargo xtask check`：依次执行格式、clippy、测试、许可证与安全公告、分层检查。前面的失败了也继续跑，最后列出每一步的结果。
+  - `deny.toml`：只放行宽松许可证，来源只允许 crates.io，只检查 Windows 目标。
+    - Windows 目标的依赖里只有 `option-ext`（MPL-2.0）不是宽松许可证。它由过程宏 `rust-embed-impl` 带进来，只在编译时运行，不进可执行文件；单独开例外并写明原因。
+    - `Cargo.lock` 里还有 `dwrote` 和 `cbindgen`（都是 MPL-2.0），只用于 macOS、Linux 和网页平台，不会编译。
+    - 安全公告里的漏洞、不健全、停止维护都拦截；确认过的逐条写进忽略清单并附理由。目前有两条停止维护：`paste` 和 `ttf-parser`，都由上游带进来。
+  - 分层检查：读 `cargo metadata`，crate 之间出现第一节"架构原则"不允许的依赖就失败，没登记的 crate 也失败，还能禁止某个 crate 直接依赖某个外部包。
   - `.github/workflows/ci.yml`：Windows 机器上跑 `cargo xtask check` 和 release 构建，缓存依赖。
 - **验收**：
-  - 分别故意引入格式错误、clippy 警告、一个 GPL 依赖、一条向上的 crate 依赖，`check` 都会失败，并指出是哪一项。验证后撤掉。
+  - 分别故意引入格式错误、clippy 警告、一个 GPL 依赖、一条向上的 crate 依赖，`check` 都会失败，并指出是哪一项。验证后撤掉。普通的向上依赖会形成环，`cargo` 在 `xtask` 启动前就报 `cyclic package dependency` 并列出环上的 crate；写成 `[dev-dependencies]` 的向上依赖、同层依赖和跨层依赖由分层检查指出。
   - 云端跑通一次。帧时间、呈现、启动时间不在云端测，工作流里用注释写明原因：云端机器没有显卡。
 - **依赖**：M1-01
-- **范围**：`xtask/`、`deny.toml`、`.github/`
+- **范围**：`xtask/`、`deny.toml`、`.github/`，以及必要的配套：根 `Cargo.toml` 和 `Cargo.lock`（加入 `xtask`）、`.cargo/config.toml`（命令别名）、`README.md`（安装和用法）、本文件的"架构原则"（写清依赖规则）
 
 #### M1-03 主题与设计令牌
 
