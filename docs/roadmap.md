@@ -273,15 +273,17 @@ M1-02 完成后，以上合并为一条命令：`cargo xtask check`。
 - **目标**：之后的界面任务都用同一套组件拼。
 - **交付**：
   - 组件：面板（含圆角滚动处理）、按钮（普通、主要、等待决定、小号）、键帽、标题栏胶囊、状态胶囊、列表行、标签、开关、单行输入、分段选择、滚动数字、步骤节点（待开始、运行中弧线、完成对勾加扩散环、失败）、光带扫过。优先包装 gpui-kit 现有组件，没有的才自己画。
-  - Logo 素材：从 `legacy-electron` 的 `apps/desktop/build/icons/` 原样取出，放进 `assets/brand/`。用 `git archive` 导出，避免二进制文件被改写。用法见设计规格第 4 节。
+  - Logo 与应用图标，放在 `assets/brand/`：形状取自 `legacy-electron` 分支 `apps/desktop/build/icons/` 下的 SVG，配色用设计规格第 4 节的极光配色。产出大小两种 SVG、1024 px 的 PNG，以及含 16、20、24、32、40、48、64、128、256 九个尺寸的 `icon.ico`。生成步骤做成 `cargo xtask icons`，改色后可以重新生成。
+  - 把 `icon.ico` 设为 `cairn.exe` 的文件图标和窗口图标。
   - `crates/cairn-gallery`：仅开发用的程序，列出每个组件的全部状态，可以重播每个动作、切换减少动效。不进发布包。
 - **验收**：
   - 陈列页里每个组件都有正常、悬停、按下、焦点、禁用五种状态，对照效果图核对，截图附在报告里。
   - 圆角面板里放铺满整宽的彩色行，滚到任意位置四角都不露直角，做法见设计规格第 9 节。
   - 陈列页停止操作 2 秒后，10 秒内重绘 0 帧。
   - 开启减少动效后，所有组件直接显示最终状态。
-- **依赖**：M1-03
-- **范围**：`crates/cairn-ui/src/components/`、`crates/cairn-gallery/`、`assets/`
+  - 资源管理器、任务栏、`Alt+Tab` 里都显示新图标，缩放 100% 和 200% 下清晰；`assets/brand/` 里没有旧素材的橙红色。
+- **依赖**：M1-03；设计规格第 4 节的 logo 色值已补上。没补上时先做其他部分，图标留到最后
+- **范围**：`crates/cairn-ui/src/components/`、`crates/cairn-gallery/`、`assets/`、`xtask/`、`crates/cairn/`（只加图标资源）
 
 #### M1-05 极光背景与自动降级
 
