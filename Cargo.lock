@@ -877,6 +877,8 @@ version = "0.1.0"
 dependencies = [
  "cairn-protocol",
  "cairn-session",
+ "gpui-kit",
+ "serde_json",
 ]
 
 [[package]]
