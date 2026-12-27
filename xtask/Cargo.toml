@@ -6,5 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# 把 SVG 画成应用图标，附带 PNG 编码；GPUI 也用同一个版本
+resvg.workspace = true
 # 解析 cargo metadata 的输出
 serde_json.workspace = true

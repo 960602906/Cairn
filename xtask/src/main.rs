@@ -1,5 +1,6 @@
 //! 开发命令，用 `cargo xtask <命令>` 运行。
 
+mod icons;
 mod layers;
 
 use std::{
@@ -13,9 +14,22 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["check"] => check(),
+        ["icons"] => icons(None),
+        ["icons", "--sheet", path] => icons(Some(path)),
         _ => {
             eprintln!("用法：cargo xtask check");
+            eprintln!("      cargo xtask icons [--sheet 对照图.png]");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn icons(sheet: Option<&str>) -> ExitCode {
+    match icons::generate(sheet) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            eprintln!("生成图标失败：{reason}");
+            ExitCode::FAILURE
         }
     }
 }

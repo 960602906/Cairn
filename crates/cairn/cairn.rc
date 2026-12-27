@@ -1,0 +1,3 @@
+// The ID must stay 1: Explorer shows the first icon in the file, and gpui 0.3.0
+// loads resource 1 as the window icon (taskbar, Alt+Tab).
+1 ICON "icon.ico"
