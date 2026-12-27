@@ -54,21 +54,22 @@ pub async fn report(window: AnyWindowHandle, gallery: Entity<Gallery>, cx: &mut 
     println!("{}", copy::frames::control(draws, control));
 }
 
-/// 数的时候有人把鼠标移进窗口，或者切换了窗口，就不算数，重来一次。最多试五次
-async fn count_undisturbed(window: AnyWindowHandle, cx: &mut AsyncApp) -> usize {
+/// 数的时候有人把鼠标移进窗口，或者切换了窗口，就不算数，重来一次。
+/// 五次都被打断就返回 `None`，不拿被打断的次数当结果
+async fn count_undisturbed(window: AnyWindowHandle, cx: &mut AsyncApp) -> Option<usize> {
     let input = |cx: &mut AsyncApp| {
         let state = window.update(cx, |_, window, _| {
             (window.mouse_position(), window.is_window_active())
         });
         state.ok()
     };
-    for _ in 0..4 {
+    for _ in 0..5 {
         let before = input(cx);
         let draws = count_draws(SETTLE, WINDOW, cx).await;
         if input(cx) == before {
-            return draws;
+            return Some(draws);
         }
         println!("{}", copy::frames::disturbed(draws));
     }
-    count_draws(SETTLE, WINDOW, cx).await
+    None
 }

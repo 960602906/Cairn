@@ -1,7 +1,7 @@
-//! 基础组件的外观数值：设计规格没有写明的都放在这里，要改只改这个文件。
+//! 基础组件的外观数值，要改只改这个文件。
 //!
-//! 规格说"没写到的，去效果图里看"，所以默认取自效果图。
-//! 标着【建议】的连效果图里也没有，是等所有者确认的值。
+//! 注释里标了小节号的，数值写在设计规格的那一节，要和规格一起改。
+//! 其余的默认取自效果图：规格说"没写到的，去效果图里看"。
 
 use gpui_kit::{BoxShadow, Hsla, Pixels, Point, px};
 
@@ -30,15 +30,15 @@ pub mod button {
     pub const ASK_HOVER: Hsla = hex(0xFF7299);
     pub const ASK_GLOW: BoxShadow = glow(with_alpha(color::ASK, 0.60), 20., false);
 
-    /// 【建议】主要按钮按下：比平时暗一档
+    /// 主要按钮按下：比平时暗一档，见规格 2.6 节
     pub const PRIMARY_PRESSED: Hsla = hex(0x4FD99A);
-    /// 【建议】等待决定按钮按下：比平时暗一档
+    /// 等待决定按钮按下：比平时暗一档，见规格 2.6 节
     pub const ASK_PRESSED: Hsla = hex(0xEC5480);
-    /// 【建议】悬停时上浮的距离，按下时落回去
+    /// 悬停时上浮的距离，按下时落回去，见规格第 4 节
     pub const LIFT: Pixels = px(1.);
 }
 
-/// 禁用。【建议】不降低不透明度，否则文字对比度会低于 4.5:1；
+/// 禁用，见规格 2.6 节。不降低不透明度，否则文字对比度会低于 4.5:1；
 /// 改成去掉填充和光，文字换成最次一级，描边换成分隔线的颜色
 pub mod disabled {
     use super::*;
@@ -59,9 +59,9 @@ pub mod keycap {
     pub const PADDING: Pixels = px(4.);
     /// 连着的两个键帽之间
     pub const GAP: Pixels = px(3.);
-    /// 键帽的颜色跟着所在的文字走，描边再淡一些
+    /// 键帽的颜色跟着所在的文字走，描边再淡一些，见规格 2.6 节
     pub const BORDER_OPACITY: f32 = 0.72;
-    /// 效果图里字和描边一样是 .72，放在玫红按钮上只有 4.17，所以【建议】字用 .90
+    /// 效果图里字和描边一样是 .72，放在玫红按钮上只有 4.17，所以规格 2.6 节定为 .90
     pub const TEXT_OPACITY: f32 = 0.90;
 }
 
@@ -71,7 +71,7 @@ pub mod capsule {
 
     pub const FILL: Hsla = rgba(5, 9, 11, 0.74);
     pub const HOVER: Hsla = rgba(20, 40, 36, 0.90);
-    /// 【建议】按下：在悬停的底色上再亮一点
+    /// 按下：在悬停的底色上再亮一点，见规格 2.6 节
     pub const PRESSED: Hsla = rgba(30, 58, 52, 0.94);
     pub const PADDING: Pixels = px(13.);
     /// 左端放 logo 时让出的距离
@@ -127,11 +127,11 @@ pub mod row {
     pub const CURRENT_ASK_BORDER: Hsla = with_alpha(color::ASK, 0.45);
 }
 
-/// 标签。效果图里是一段加粗的彩色小字
+/// 标签，见规格 2.6 节和第 4 节。效果图里是一段加粗的彩色小字，没有底色
 pub mod tag {
     use super::*;
 
-    /// 【建议】给标签垫一层同色的淡底，和旁边的正文分开
+    /// 给标签垫一层同色的淡底，和旁边的正文分开
     pub const FILL_OPACITY: f32 = 0.12;
     pub const PADDING: Pixels = px(6.);
 }
@@ -151,12 +151,12 @@ pub mod switch {
     pub const ON: Hsla = color::ADDED_TEXT;
     pub const ON_THUMB: Hsla = hex(0x0B0B0C);
 
-    /// 【建议】悬停时一圈同色的光。关着的开关用描边色
+    /// 悬停时一圈同色的光；关着的没有光，换轨道的颜色。见规格 2.6 节
     pub const HOVER_GLOW: BoxShadow = glow(with_alpha(color::WORK, 0.35), 12., false);
     pub const OFF_HOVER: Hsla = hex(0x5C6163);
-    /// 【建议】按下时滑块变宽的距离
+    /// 按下时滑块变宽的距离，见规格第 4 节
     pub const SQUASH: Pixels = px(3.);
-    /// 【建议】禁用时的轨道和滑块
+    /// 禁用时的轨道和滑块，见规格 2.6 节
     pub const DISABLED: Hsla = with_alpha(color::HOVER, 0.14);
     pub const DISABLED_THUMB: Hsla = hex(0x71857D);
 }
@@ -190,20 +190,20 @@ pub mod node {
 
     pub const DONE_BORDER: Hsla = with_alpha(color::WORK, 0.55);
     pub const RUNNING_BORDER: Hsla = with_alpha(color::WORK, 0.20);
-    /// 【建议】待开始：空心圈
+    /// 待开始：空心圈，见规格 2.6 节
     pub const PENDING_BORDER: Hsla = with_alpha(color::TEXT_3, 0.60);
-    /// 【建议】失败：和完成同一个画法，换成删除色
+    /// 失败：和完成同一个画法，换成删除色，见规格 2.6 节
     pub const FAILED_BORDER: Hsla = with_alpha(color::REMOVED_TEXT, 0.55);
 
     pub const ARC_STROKE: f32 = 2.2;
     /// 弧线占的角度
     pub const ARC: f32 = 90.;
-    /// 减少动效时，静止虚线的线段和空隙
+    /// 减少动效时，静止虚线的线段和空隙，见规格第 7 节
     pub const DASH: [f32; 2] = [3., 4.];
 
     pub const MARK_STROKE: f32 = 1.8;
     pub const CHECK: [(f32, f32); 3] = [(6.2, 10.3), (8.9, 13.), (13.9, 7.3)];
-    /// 失败的叉，两笔
+    /// 失败的叉，两笔，见规格第 4 节
     pub const CROSS: [[(f32, f32); 2]; 2] = [[(7., 7.), (13., 13.)], [(13., 7.), (7., 13.)]];
 
     pub const RIPPLE_STROKE: f32 = 2.;

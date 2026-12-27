@@ -56,11 +56,15 @@ pub mod frames {
     }
 
     pub fn disturbed(draws: usize) -> String {
-        format!("  （期间有人动了鼠标或切换了窗口，重画 {draws} 次，不算，重数）")
+        format!("  （期间有人动了鼠标或切换了窗口，重画 {draws} 次，不算）")
     }
 
-    pub fn page(title: &str, draws: usize) -> String {
-        format!("  {title}：{draws} 次")
+    /// `draws` 为空：每次都被打断
+    pub fn page(title: &str, draws: Option<usize>) -> String {
+        match draws {
+            Some(draws) => format!("  {title}：{draws} 次"),
+            None => format!("  {title}：被打断，没有数成"),
+        }
     }
 
     pub fn control(draws: usize, duration: Duration) -> String {

@@ -23,7 +23,7 @@ pub(super) fn init(cx: &mut App) {
         theme.highlight_theme = highlight_theme().into();
         theme.radius = radius::CONTROL;
         theme.radius_lg = radius::PANEL;
-        // 滚动条一直显示。默认停下 2 秒后才淡出，那时界面本该已经静止，不再重画
+        // 滚动条一直显示，见设计规格第 4 节。默认停下 2 秒后才淡出，那时界面本该已经静止
         theme.scrollbar_mode = ScrollbarMode::Always;
         theme.font_family = ui;
         theme.mono_font_family = mono;

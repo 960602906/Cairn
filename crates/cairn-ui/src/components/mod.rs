@@ -1,6 +1,6 @@
 //! 基础组件：外观按 `docs/design-aurora.md`，行为尽量用 gpui-kit 的。
 //!
-//! - 数值都取自 [`theme`](crate::theme)，规格没写明的集中在
+//! - 数值都取自 [`theme`](crate::theme)，组件自己的外观集中在
 //!   [`theme::control`](crate::theme::control)，改外观不用动这里。
 //! - 能操作的组件都有 [`ControlState`] 列出的五种状态，`preview` 可以强制显示其中一种，
 //!   给陈列页用；强制显示时不响应操作，也不参与 Tab 切换。
