@@ -17,6 +17,7 @@
 
 pub mod aurora;
 pub mod color;
+pub mod control;
 pub mod motion;
 pub mod shadow;
 pub mod text;

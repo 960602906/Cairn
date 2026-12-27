@@ -48,8 +48,6 @@ pub fn follow_system_settings<T: 'static>(window: &mut Window, cx: &mut Context<
     cx.observe_window_activation(window, |_, window, cx| {
         if window.is_window_active() {
             refresh(cx);
-            #[cfg(debug_assertions)]
-            print_status(cx);
         }
     })
     .detach();
@@ -67,18 +65,6 @@ fn read_system(cx: &mut App) -> bool {
     // `apply_system_reduce_motion` 不会改动手动设过的值。这个函数两件事都做。
     set_reduce_motion_preference(ReduceMotionPreference::System, cx);
     cx.reduce_motion()
-}
-
-/// 临时的观察办法：现在还没有带动画的组件，先在控制台看结果。
-/// M1-04 的陈列页能切换减少动效后删掉。
-#[cfg(debug_assertions)]
-fn print_status(cx: &App) {
-    let state = if cx.reduce_motion() { "开" } else { "关" };
-    let source = match reduce_motion_setting(cx) {
-        ReduceMotion::System => "系统",
-        ReduceMotion::On | ReduceMotion::Off => "手动",
-    };
-    println!("减少动效：{state}（来源：{source}）");
 }
 
 #[cfg(test)]

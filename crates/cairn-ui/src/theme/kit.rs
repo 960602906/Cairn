@@ -4,6 +4,7 @@
 //! 没写的从最接近的令牌取，悬停和按下用同一颜色的不同浓度。
 
 use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::{App, Hsla, px, transparent_black};
 use serde_json::{Value, json};
@@ -22,6 +23,8 @@ pub(super) fn init(cx: &mut App) {
         theme.highlight_theme = highlight_theme().into();
         theme.radius = radius::CONTROL;
         theme.radius_lg = radius::PANEL;
+        // 滚动条一直显示。默认停下 2 秒后才淡出，那时界面本该已经静止，不再重画
+        theme.scrollbar_mode = ScrollbarMode::Always;
         theme.font_family = ui;
         theme.mono_font_family = mono;
         theme.mono_font_size = text::CODE.size;

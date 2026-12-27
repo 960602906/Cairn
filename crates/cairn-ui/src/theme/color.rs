@@ -141,7 +141,35 @@ pub(super) fn to_bytes(color: Hsla) -> [u8; 4] {
     [r, g, b, a].map(|channel| (channel * 255.).round() as u8)
 }
 
-const fn hex(value: u32) -> Hsla {
+/// 从 `from` 过渡到 `to`，`t` 是进度。按 RGB 混合，半透明的颜色不会中途变灰
+pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    if t <= 0. || from == to {
+        return from;
+    }
+    if t >= 1. {
+        return to;
+    }
+    let (from, to) = (Rgba::from(from), Rgba::from(to));
+    let a = from.a + (to.a - from.a) * t;
+    // 先乘上不透明度再混合，全透明的一端就不会带进自己的颜色
+    let channel = |from_channel: f32, to_channel: f32| {
+        let (from, to) = (from_channel * from.a, to_channel * to.a);
+        if a == 0. {
+            0.
+        } else {
+            (from + (to - from) * t) / a
+        }
+    };
+    Rgba {
+        r: channel(from.r, to.r),
+        g: channel(from.g, to.g),
+        b: channel(from.b, to.b),
+        a,
+    }
+    .into()
+}
+
+pub(super) const fn hex(value: u32) -> Hsla {
     let [_, r, g, b] = value.to_be_bytes();
     rgba(r, g, b, 1.)
 }
@@ -287,6 +315,20 @@ mod tests {
             let row = format!("| {label} | `{rgb})` | {:.0}% |", panel.a * 100.);
             assert!(SPEC.contains(&row), "规格里没有：{row}");
         }
+    }
+
+    #[test]
+    fn mix_goes_from_one_end_to_the_other() {
+        assert_eq!(mix(TEXT, WORK, 0.), TEXT);
+        assert_eq!(mix(TEXT, WORK, 1.), WORK);
+        // 回弹曲线会越过 1
+        assert_eq!(mix(TEXT, WORK, 1.02), WORK);
+        let [r, g, b, a] = to_bytes(mix(gpui_kit::black(), gpui_kit::white(), 0.5));
+        assert_eq!([r, g, b, a], [128, 128, 128, 255]);
+        // 从全透明的黑过渡到绿，中途只是半透明的绿，不会发暗
+        let half = mix(gpui_kit::transparent_black(), WORK, 0.5);
+        assert_eq!(to_bytes(half)[..3], to_bytes(WORK)[..3]);
+        assert!((half.a - 0.5).abs() < 1e-4);
     }
 
     #[test]

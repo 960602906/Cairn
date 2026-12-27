@@ -149,6 +149,13 @@ motions! {
     /// 新会话页：全部到位
     NEW_SESSION_TOTAL = Motion::at(1900);
 
+    /// 组件悬停、按下、获得焦点时的过渡。规格没写，取自效果图的卡片和输入框
+    FEEDBACK = Motion::new(250, Easing::Ease);
+    /// 状态胶囊换颜色。规格没写，取自效果图
+    STATUS = Motion::new(400, Easing::Ease);
+    /// 数字平时滚动到新值；任务完成时用更长的 [`DONE_NUMBER`]。规格没写，取自效果图
+    NUMBER = Motion::new(800, OUT);
+
     /// 开关滑块
     SWITCH = Motion::new(280, BACK);
     /// 权限闸门滑块

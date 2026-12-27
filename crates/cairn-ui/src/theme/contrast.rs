@@ -9,6 +9,7 @@ use gpui_kit::{Hsla, Rgba};
 
 use super::aurora::{AuroraState, DONE_FLASH_PEAK, Layers};
 use super::color::*;
+use super::control::{button, capsule, disabled, keycap, row, status, step, tag};
 
 const MINIMUM: f32 = 4.5;
 
@@ -75,8 +76,114 @@ fn luminance(color: Rgba) -> f32 {
 }
 
 fn ratio(text: Hsla, background: Rgba) -> f32 {
-    let (a, b) = (luminance(text.into()), luminance(background));
+    // 半透明的文字（键帽）先叠到底色上
+    let (a, b) = (luminance(stack(background, &[text])), luminance(background));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+type Row = (&'static str, Vec<Hsla>, Vec<Named>);
+
+/// 基础组件自己的底色，数值在 [`control`](super::control)
+fn controls() -> Vec<Row> {
+    let text = [("text", TEXT)];
+    let off = [("禁用", disabled::TEXT)];
+    let key = |color: Hsla| ("键帽", color.opacity(keycap::TEXT_OPACITY));
+    let tags = [
+        ("普通标签", TEXT_2),
+        ("新增标签", ADDED_TEXT),
+        ("删除标签", REMOVED_TEXT),
+        ("在推进标签", WORK),
+        ("等你决定标签", ASK_TEXT),
+    ];
+    let mut rows: Vec<Row> = vec![
+        ("普通按钮", vec![PANEL], vec![key(TEXT)]),
+        ("普通按钮悬停", vec![PANEL, HOVER], vec![key(TEXT)]),
+        ("主要按钮", vec![WORK], vec![key(ON_WORK)]),
+        (
+            "主要按钮悬停",
+            vec![button::PRIMARY_HOVER],
+            vec![("按钮文字", ON_WORK), key(ON_WORK)],
+        ),
+        (
+            "主要按钮按下",
+            vec![button::PRIMARY_PRESSED],
+            vec![("按钮文字", ON_WORK), key(ON_WORK)],
+        ),
+        ("等待决定按钮", vec![ASK], vec![key(ON_ASK)]),
+        (
+            "等待决定按钮悬停",
+            vec![button::ASK_HOVER],
+            vec![("按钮文字", ON_ASK), key(ON_ASK)],
+        ),
+        (
+            "等待决定按钮按下",
+            vec![button::ASK_PRESSED],
+            vec![("按钮文字", ON_ASK), key(ON_ASK)],
+        ),
+        ("主面板", vec![PANEL, disabled::FILL], off.to_vec()),
+        (
+            "胶囊",
+            vec![capsule::FILL],
+            vec![
+                ("text", TEXT),
+                ("text-2", TEXT_2),
+                ("说明", capsule::SUBTITLE),
+                ("禁用", TEXT_3_SIDE),
+            ],
+        ),
+        (
+            "胶囊悬停",
+            vec![capsule::HOVER],
+            vec![("text", TEXT), ("说明", capsule::SUBTITLE)],
+        ),
+        ("胶囊按下", vec![capsule::PRESSED], text.to_vec()),
+        (
+            "胶囊计数",
+            vec![capsule::COUNT_FILL],
+            vec![("计数", capsule::COUNT_TEXT)],
+        ),
+        (
+            "状态胶囊",
+            vec![status::FILL],
+            vec![
+                ("text", TEXT),
+                ("步数", TEXT_2),
+                ("在推进", WORK),
+                ("等你决定", ASK_TEXT),
+            ],
+        ),
+        (
+            "工具行悬停",
+            vec![PANEL],
+            vec![("目标", step::TARGET_HOVER)],
+        ),
+        (
+            "工具行按下",
+            vec![PANEL, HOVER],
+            vec![("目标", step::TARGET_HOVER), ("运行中", WORK)],
+        ),
+        ("列表行", vec![PANEL_SIDE], vec![("禁用", TEXT_3_SIDE)]),
+    ];
+    // 当前行的渐变取最亮的左端。次要文字用 text-2 最低只有 3.49，所以当前行只用 text
+    for (name, hovered, pressed, [left, _]) in [
+        ("当前行", "当前行悬停", "当前行按下", row::CURRENT),
+        (
+            "等你决定的当前行",
+            "等你决定的当前行悬停",
+            "等你决定的当前行按下",
+            row::CURRENT_ASK,
+        ),
+    ] {
+        rows.push((name, vec![PANEL_SIDE, left], text.to_vec()));
+        rows.push((hovered, vec![PANEL_SIDE, left, HOVER], text.to_vec()));
+        rows.push((pressed, vec![PANEL_SIDE, left, PRESSED], text.to_vec()));
+    }
+    for named in tags {
+        let fill = named.1.opacity(tag::FILL_OPACITY);
+        rows.push(("主面板标签", vec![PANEL, fill], vec![named]));
+        rows.push(("两侧栏标签", vec![PANEL_SIDE, fill], vec![named]));
+    }
+    rows
 }
 
 fn groups() -> Vec<Group> {
@@ -107,7 +214,7 @@ fn groups() -> Vec<Group> {
     let changed_word = code.map(|(name, color)| (name, on_changed_word(color)));
 
     // 每一行：底色从下往上叠，以及会出现在上面的文字
-    let table: Vec<(&str, Vec<Hsla>, Vec<Named>)> = vec![
+    let table: Vec<Row> = vec![
         ("主面板", vec![PANEL], [&texts[..], &states].concat()),
         (
             "主面板悬停",
@@ -180,6 +287,8 @@ fn groups() -> Vec<Group> {
             [&changed_word[..], &[("删除", REMOVED_TEXT)]].concat(),
         ),
     ];
+
+    let table = [table, controls()].concat();
 
     let mut groups = Vec::new();
     for (background, layers, texts) in &table {
