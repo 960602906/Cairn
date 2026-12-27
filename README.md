@@ -39,6 +39,27 @@ cargo build --release
 
 开发时用 `cargo run`，debug 版会带一个控制台窗口，方便看日志。
 
+## 组件陈列页
+
+仅开发用，不进发布包。列出每个基础组件的全部状态，可以重播动作、切换减少动效：
+
+```powershell
+cargo run -p cairn-gallery
+```
+
+- 直接打开某一页：加 `-- --page states`，另有 `motions`、`corners`、`selection`、`brand`。
+- 数静止时的重画次数：加 `-- --count-frames`，逐页数完后自动退出，约一分半钟。期间不要动鼠标。
+
+## 应用图标
+
+改了 `assets/brand/` 里的 SVG 之后，重新生成 `icon.png` 和 `icon.ico`：
+
+```powershell
+cargo xtask icons
+```
+
+结果可以重复，输入没变时逐字节相同。加 `--sheet <路径>` 另存一张各尺寸在深色、浅色底上的对照图。
+
 ## 提交前检查
 
 ```powershell
@@ -52,6 +73,7 @@ cargo xtask check
 
 ## 目录
 
+- `assets/brand/`：logo 和应用图标
 - `crates/`：产品代码，分层和依赖方向见[开发路线](docs/roadmap.md)的"架构原则"
 - `xtask/`：开发命令，用 `cargo xtask <命令>` 运行
 - `prototype/`：验证 GPUI 性能用的独立工程，不是产品代码。它不在工作区里，有自己的 `Cargo.lock`，要进到该目录下单独构建
