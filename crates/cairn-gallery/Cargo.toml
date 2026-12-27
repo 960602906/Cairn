@@ -1,0 +1,13 @@
+[package]
+name = "cairn-gallery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cairn-ui.workspace = true
+# profiler 记录每一次重画，用来数静止时有没有多余的帧
+gpui-kit = { workspace = true, features = ["profiler"] }
+# 只用来拼背景贴图的像素；GPUI 接收的就是这个类型，版本要和它一致
+image = { version = "0.25.10", default-features = false }
