@@ -10,8 +10,7 @@ use super::shadow::glow;
 /// 除新会话页外，窗口底部由透明到它的压暗
 pub const DIM: Hsla = with_alpha(color::GROUND, 0.5);
 
-/// 完成时闪亮的峰值不透明度。
-/// 待定：规格只写了"先闪亮一次"，没有数值；这里取自效果图。
+/// 完成时闪亮的峰值不透明度
 pub const DONE_FLASH_PEAK: f32 = 1.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +51,7 @@ impl AuroraState {
             (Self::Work, true) => (0.30, 0.),
             (Self::Ask, true) => (0.06, 0.34),
             (Self::NewSession, true) => (0.50, 0.),
-            // 待定：规格没写空闲和完成在减少动效时的值；效果图里和平时一样
+            // 这两个状态在减少动效时和平时一样
             (Self::Idle, _) => (0.34, 0.),
             (Self::Done, _) => (0.55, 0.),
             (Self::Work, false) => (0.85, 0.),
@@ -100,6 +99,8 @@ mod tests {
         assert_eq!(Work.layers(true).work, 0.30);
         assert_eq!(Ask.layers(true).ask, 0.34);
         assert_eq!(NewSession.layers(true).work, 0.50);
+        assert_eq!(Idle.layers(true), Idle.layers(false));
+        assert_eq!(Done.layers(true), Done.layers(false));
         for state in AuroraState::ALL {
             let (normal, reduced) = (state.layers(false), state.layers(true));
             assert!(reduced.work <= normal.work && reduced.ask <= normal.ask);

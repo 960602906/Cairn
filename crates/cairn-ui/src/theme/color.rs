@@ -2,7 +2,7 @@
 //!
 //! 十六进制颜色只能写在主题模块里，由 `guard` 里的测试保证。
 
-use gpui_kit::Hsla;
+use gpui_kit::{Hsla, Rgba};
 
 /// 窗口最底层
 pub const GROUND: Hsla = hex(0x05090B);
@@ -30,7 +30,7 @@ pub const CODE_BG: Hsla = hex(0x070D10);
 /// 消息流、审阅、设置的面板
 pub const PANEL: Hsla = rgba(6, 12, 15, 0.93);
 /// 会话栏、本轮栏的面板
-pub const PANEL_SIDE: Hsla = rgba(6, 12, 15, 0.73);
+pub const PANEL_SIDE: Hsla = rgba(6, 12, 15, 0.83);
 /// 输入框
 pub const INPUT: Hsla = hex(0x081013);
 /// 面板顶边内侧的高光
@@ -67,6 +67,17 @@ pub const REMOVED_WORD: Hsla = hex(0x6A2238);
 /// 删除、已拒绝、出错的文字
 pub const REMOVED_TEXT: Hsla = hex(0xFF9DB4);
 
+/// gpui-kit 自带组件里选中的行。两侧栏的列表不能直接用，见设计规格 2.5 节
+pub const SELECTED: Hsla = with_alpha(WORK, 0.14);
+/// 按下的底色
+pub const PRESSED: Hsla = with_alpha(HOVER, 0.20);
+/// 选中的文字的底色
+pub const SELECTION: Hsla = with_alpha(WORK, 0.25);
+/// 警告。和审批卡片描边的一端同色
+pub const WARNING: Hsla = ASK_BORDER[1];
+/// 提示
+pub const INFO: Hsla = TEXT_2;
+
 /// 代码高亮
 pub mod syntax {
     use super::*;
@@ -77,6 +88,17 @@ pub mod syntax {
     pub const NUMBER: Hsla = hex(0xF2A6C0);
     pub const FUNCTION: Hsla = hex(0xC9E88F);
     pub const COMMENT: Hsla = hex(0x8DA098);
+
+    /// diff 里变动的词（[`ADDED_WORD`]、[`REMOVED_WORD`]）上的文字颜色。
+    /// 注释色在这两种底色上不够清楚，换成 [`TEXT_2`]；其余颜色原样返回。
+    pub fn on_changed_word(color: Hsla) -> Hsla {
+        // 从高亮主题里取出来的颜色经过一次换算，不会和常量完全相等，所以按 8 位色比较
+        if to_bytes(color) == to_bytes(COMMENT) {
+            TEXT_2
+        } else {
+            color
+        }
+    }
 }
 
 /// 界面里的 logo。应用图标直接用成品 SVG，它的颜色不进代码。
@@ -111,6 +133,12 @@ pub mod ring {
 
 pub(super) const fn with_alpha(color: Hsla, a: f32) -> Hsla {
     Hsla { a, ..color }
+}
+
+/// 四舍五入到 8 位色。GPUI 自带的转换会把小数截掉，往返一次差 1
+pub(super) fn to_bytes(color: Hsla) -> [u8; 4] {
+    let Rgba { r, g, b, a } = color.into();
+    [r, g, b, a].map(|channel| (channel * 255.).round() as u8)
 }
 
 const fn hex(value: u32) -> Hsla {
@@ -160,7 +188,6 @@ pub(super) const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::Rgba;
 
     const SPEC: &str = include_str!("../../../../docs/design-aurora.md");
 
@@ -179,8 +206,7 @@ mod tests {
 
     /// 按规格的写法输出一个颜色
     fn written(color: Hsla) -> String {
-        let Rgba { r, g, b, a } = color.into();
-        let [r, g, b] = [r, g, b].map(|c| (c * 255.).round() as u8);
+        let ([r, g, b, _], a) = (to_bytes(color), color.a);
         if a == 1. {
             format!("#{r:02X}{g:02X}{b:02X}")
         } else {
@@ -203,6 +229,11 @@ mod tests {
             ("`code-bg`", CODE_BG),
             ("`chip`", CHIP),
             ("输入框", INPUT),
+            ("选中的行", SELECTED),
+            ("按下", PRESSED),
+            ("选中的文字", SELECTION),
+            ("警告", WARNING),
+            ("提示", INFO),
         ] {
             assert_row(label, &[color]);
         }

@@ -12,19 +12,6 @@ use super::color::*;
 
 const MINIMUM: f32 = 4.5;
 
-/// 按规格的数值算出来就低于 4.5:1、等所有者决定的组，附现在的比值。
-/// 定下来之后从这里删掉；不要往里加新的。
-const PENDING: &[(&str, &str, f32)] = &[
-    ("注释", "新增的词", 3.25),
-    ("等你决定", "两侧栏悬停", 3.33),
-    ("栏内 text-3", "两侧栏悬停", 3.53),
-    ("删除", "两侧栏悬停", 3.87),
-    ("注释", "删除的词", 4.01),
-    ("等你决定", "两侧栏", 4.17),
-    ("text-2", "两侧栏悬停", 4.27),
-    ("栏内 text-3", "两侧栏", 4.42),
-];
-
 /// 名字和颜色
 type Named = (&'static str, Hsla);
 
@@ -117,6 +104,7 @@ fn groups() -> Vec<Group> {
         ("函数", FUNCTION),
         ("注释", COMMENT),
     ];
+    let changed_word = code.map(|(name, color)| (name, on_changed_word(color)));
 
     // 每一行：底色从下往上叠，以及会出现在上面的文字
     let table: Vec<(&str, Vec<Hsla>, Vec<Named>)> = vec![
@@ -127,6 +115,30 @@ fn groups() -> Vec<Group> {
             [&texts[..], &states].concat(),
         ),
         ("主面板行内代码", vec![PANEL, CHIP], vec![("text", TEXT)]),
+        // 下面三种底色上只用 `text`，见设计规格 2.5 节
+        (
+            "主面板选中的行",
+            vec![PANEL, SELECTED],
+            vec![("text", TEXT)],
+        ),
+        ("主面板按下", vec![PANEL, PRESSED], vec![("text", TEXT)]),
+        (
+            "主面板选中的文字",
+            vec![PANEL, SELECTION],
+            vec![("text", TEXT)],
+        ),
+        (
+            "两侧栏选中的行",
+            vec![PANEL_SIDE, SELECTED],
+            vec![("text", TEXT)],
+        ),
+        (
+            "两侧栏按下",
+            vec![PANEL_SIDE, PRESSED],
+            vec![("text", TEXT)],
+        ),
+        ("主面板", vec![PANEL], vec![("警告", WARNING)]),
+        ("两侧栏", vec![PANEL_SIDE], vec![("警告", WARNING)]),
         (
             "两侧栏",
             vec![PANEL_SIDE],
@@ -155,7 +167,7 @@ fn groups() -> Vec<Group> {
         (
             "新增的词",
             vec![ADDED_WORD],
-            [&code[..], &[("新增", ADDED_TEXT)]].concat(),
+            [&changed_word[..], &[("新增", ADDED_TEXT)]].concat(),
         ),
         (
             "删除行",
@@ -165,7 +177,7 @@ fn groups() -> Vec<Group> {
         (
             "删除的词",
             vec![REMOVED_WORD],
-            [&code[..], &[("删除", REMOVED_TEXT)]].concat(),
+            [&changed_word[..], &[("删除", REMOVED_TEXT)]].concat(),
         ),
     ];
 
@@ -204,23 +216,8 @@ fn text_is_readable_on_every_background() {
     });
     println!("共 {} 组\n{}", groups.len(), rows.collect::<String>());
 
-    let pending = |group: &Group| {
-        PENDING
-            .iter()
-            .find(|(text, background, _)| (*text, *background) == (group.text, group.background))
-    };
-    for group in &groups {
-        let name = format!("{} / {} = {:.2}", group.text, group.background, group.ratio);
-        match pending(group) {
-            None => assert!(group.ratio >= MINIMUM, "对比度低于 {MINIMUM}：{name}"),
-            Some((.., known)) => {
-                assert!(group.ratio < MINIMUM, "已经达标，从 PENDING 里删掉：{name}");
-                assert!(group.ratio > known - 0.01, "比 {known} 更低了：{name}");
-            }
-        }
-    }
-    let known = groups.iter().filter(|group| pending(group).is_some());
-    assert_eq!(known.count(), PENDING.len(), "PENDING 里有不存在的组");
+    let low = groups.iter().filter(|group| group.ratio < MINIMUM).count();
+    assert_eq!(low, 0, "有 {low} 组低于 {MINIMUM}，见上面的列表");
 }
 
 #[test]

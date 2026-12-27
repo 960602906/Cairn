@@ -1,11 +1,11 @@
 //! 把 gpui-kit 自带组件的颜色换成我们的令牌。
 //!
-//! gpui-kit 的主题有一百多个字段，规格没有逐个对应。原则是：规格写了用途的照用，
+//! gpui-kit 的主题有一百多个字段，规格没有逐个对应。原则是：规格写了用途的照用（见 2.5 节），
 //! 没写的从最接近的令牌取，悬停和按下用同一颜色的不同浓度。
 
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
-use gpui_kit::{App, Hsla, Rgba, px, transparent_black};
+use gpui_kit::{App, Hsla, px, transparent_black};
 use serde_json::{Value, json};
 
 use super::color::{self, *};
@@ -33,9 +33,6 @@ pub(super) fn init(cx: &mut App) {
 /// 必须写全：漏掉的字段会留着 gpui-kit 的默认颜色。有测试检查
 fn apply_colors(c: &mut ThemeColor) {
     let clear = transparent_black();
-    // 规格没有选中和按下的颜色，下面两组取自效果图或由令牌推出
-    let selected = WORK.opacity(0.14);
-    let pressed = HOVER.alpha(0.20);
 
     // 底色和文字。窗口根元素用 `background` 铺底
     c.background = GROUND;
@@ -51,7 +48,7 @@ fn apply_colors(c: &mut ThemeColor) {
     c.accordion = clear;
     c.overlay = GROUND.opacity(0.5);
     c.skeleton = HOVER;
-    c.selection = WORK.opacity(0.25);
+    c.selection = SELECTION;
 
     // 线、焦点、光标
     c.border = LINE;
@@ -60,13 +57,13 @@ fn apply_colors(c: &mut ThemeColor) {
     c.caret = TEXT;
     c.window_border = LINE;
     c.drag_border = WORK;
-    c.drop_target = selected;
+    c.drop_target = SELECTED;
 
     // 按钮
     c.button = clear;
     c.button_foreground = TEXT;
     c.button_hover = HOVER;
-    c.button_active = pressed;
+    c.button_active = PRESSED;
     c.primary = WORK;
     c.primary_foreground = ON_WORK;
     c.primary_hover = WORK.opacity(0.9);
@@ -78,7 +75,7 @@ fn apply_colors(c: &mut ThemeColor) {
     c.secondary = HOVER;
     c.secondary_foreground = TEXT;
     c.secondary_hover = HOVER.alpha(0.15);
-    c.secondary_active = pressed;
+    c.secondary_active = PRESSED;
     c.button_secondary = c.secondary;
     c.button_secondary_foreground = c.secondary_foreground;
     c.button_secondary_hover = c.secondary_hover;
@@ -105,31 +102,29 @@ fn apply_colors(c: &mut ThemeColor) {
     c.button_danger_hover = REMOVED_WORD;
     c.button_danger_active = REMOVED_WORD;
 
-    // 待定：规格没有"警告"和"提示"的颜色。警告借用审批描边渐变里的橙色，提示用第二级文字色
-    let [_, warning] = ASK_BORDER;
-    c.warning = warning;
+    c.warning = WARNING;
     c.warning_foreground = GROUND;
-    c.warning_hover = warning.opacity(0.9);
-    c.warning_active = warning.opacity(0.8);
-    c.button_warning = warning.opacity(0.14);
-    c.button_warning_foreground = warning;
-    c.button_warning_hover = warning.opacity(0.20);
-    c.button_warning_active = warning.opacity(0.25);
-    c.info = TEXT_2;
+    c.warning_hover = WARNING.opacity(0.9);
+    c.warning_active = WARNING.opacity(0.8);
+    c.button_warning = WARNING.opacity(0.14);
+    c.button_warning_foreground = WARNING;
+    c.button_warning_hover = WARNING.opacity(0.20);
+    c.button_warning_active = WARNING.opacity(0.25);
+    c.info = INFO;
     c.info_foreground = GROUND;
-    c.info_hover = TEXT_2.opacity(0.9);
-    c.info_active = TEXT_2.opacity(0.8);
+    c.info_hover = INFO.opacity(0.9);
+    c.info_active = INFO.opacity(0.8);
     c.button_info = HOVER;
-    c.button_info_foreground = TEXT_2;
+    c.button_info_foreground = INFO;
     c.button_info_hover = c.secondary_hover;
-    c.button_info_active = pressed;
+    c.button_info_active = PRESSED;
 
     // 列表、表格：平时透明，露出所在的面板
     c.list = clear;
     c.list_even = clear;
     c.list_head = clear;
     c.list_hover = HOVER;
-    c.list_active = selected;
+    c.list_active = SELECTED;
     c.list_active_border = WORK.opacity(0.3);
     c.list_highlight_foreground = WORK;
     c.table = c.list;
@@ -149,7 +144,7 @@ fn apply_colors(c: &mut ThemeColor) {
     c.sidebar = PANEL_SIDE;
     c.sidebar_foreground = TEXT;
     c.sidebar_border = LINE;
-    c.sidebar_accent = selected;
+    c.sidebar_accent = SELECTED;
     c.sidebar_accent_foreground = TEXT;
     c.sidebar_primary = WORK;
     c.sidebar_primary_foreground = ON_WORK;
@@ -248,10 +243,8 @@ fn highlight_theme() -> HighlightTheme {
     serde_json::from_value(config).expect("代码高亮主题的格式不对")
 }
 
-/// GPUI 自带的转换会把小数截掉，往返一次差 1，所以自己四舍五入
 fn css(color: Hsla) -> Value {
-    let Rgba { r, g, b, a } = color.into();
-    let [r, g, b, a] = [r, g, b, a].map(|channel| (channel * 255.).round() as u8);
+    let [r, g, b, a] = to_bytes(color);
     format!("#{r:02x}{g:02x}{b:02x}{a:02x}").into()
 }
 
@@ -272,9 +265,15 @@ mod tests {
         assert_eq!(mapped(*ThemeColor::dark()), expected);
     }
 
+    /// 名字在高亮主题里的颜色
+    fn highlighted(name: &str) -> Hsla {
+        let style = highlight_theme().style.syntax.style(name);
+        let color = style.and_then(|style| style.color);
+        color.unwrap_or_else(|| panic!("{name} 没有颜色"))
+    }
+
     #[test]
     fn syntax_names_get_their_token() {
-        let theme = highlight_theme();
         for (name, color) in [
             ("keyword", syntax::KEYWORD),
             ("string.escape", syntax::STRING),
@@ -283,10 +282,19 @@ mod tests {
             ("function", syntax::FUNCTION),
             ("comment.doc", syntax::COMMENT),
         ] {
-            let actual = theme.style.syntax.style(name).and_then(|style| style.color);
-            let actual = actual.unwrap_or_else(|| panic!("{name} 没有颜色"));
-            assert_eq!(css(actual), css(color), "{name}");
+            assert_eq!(to_bytes(highlighted(name)), to_bytes(color), "{name}");
         }
+        let theme = highlight_theme();
         assert!(theme.style.syntax.style("variable").is_none());
+    }
+
+    /// 从高亮主题里取出来的颜色也要认得出注释
+    #[test]
+    fn comments_on_changed_words_use_text_2() {
+        assert_eq!(syntax::on_changed_word(highlighted("comment")), TEXT_2);
+        for name in ["keyword", "string", "type", "number", "function"] {
+            let color = highlighted(name);
+            assert_eq!(syntax::on_changed_word(color), color, "{name}");
+        }
     }
 }

@@ -15,8 +15,7 @@ pub const PANEL: [BoxShadow; 1] = [BoxShadow {
     ..glow(color::PANEL_HIGHLIGHT, 0., true)
 }];
 
-/// 审批卡片的外发光。减少动效时去掉，见 [`ask_card`]。
-/// 待定：规格没有数值，这里取自效果图。
+/// 审批卡片的外发光，数值见设计规格 2.2 节。减少动效时去掉，见 [`ask_card`]
 const ASK_CARD: [BoxShadow; 2] = [
     glow(with_alpha(color::ASK, 0.34), 26., false),
     glow(with_alpha(color::ASK, 0.16), 70., false),
@@ -48,6 +47,14 @@ mod tests {
     /// 规格第 7 节：审批卡片去掉外发光
     #[test]
     fn reduced_motion_removes_the_ask_card_glow() {
+        let spec = include_str!("../../../../docs/design-aurora.md");
+        for layer in ask_card(false) {
+            let blur = f32::from(layer.blur_radius);
+            let alpha = format!("{:.2}", layer.color.a);
+            let alpha = alpha.trim_start_matches('0');
+            let text = format!("模糊 {blur} px、不透明度 {alpha}");
+            assert!(spec.contains(&text), "规格里没有：{text}");
+        }
         assert_eq!(ask_card(false).len(), 2);
         assert!(ask_card(true).is_empty());
     }

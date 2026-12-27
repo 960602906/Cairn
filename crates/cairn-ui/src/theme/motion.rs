@@ -103,8 +103,7 @@ motions! {
 
     /// 改文件：每行 diff 滑入
     DIFF_LINE = Motion::new(380, OUT);
-    /// 改文件：相邻两行错开的时间。
-    /// 待定：规格只写了"依次错开"；效果图里是 120 到 220，这里取 120
+    /// 改文件：相邻两行错开的时间
     DIFF_LINE_STAGGER = Motion::at(120);
 
     /// 审批到达：卡片弹起
@@ -211,7 +210,7 @@ mod tests {
             ("步骤开始", vec![STEP_ENTER, STEP_SPIN]),
             ("步骤完成", vec![STEP_CHECK, STEP_RIPPLE, STEP_SWEEP]),
             ("流式回复", vec![STREAM_COOL]),
-            ("改文件", vec![DIFF_LINE]),
+            ("改文件", vec![DIFF_LINE, DIFF_LINE_STAGGER]),
             (
                 "审批到达",
                 vec![ASK_RISE, ASK_BORDER_TURN, ASK_GLOW, RING_ASK],

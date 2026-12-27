@@ -14,8 +14,6 @@
 //!     .text_role(text::BODY, cx)
 //!     .text_color(color::TEXT)
 //! ```
-//!
-//! 标着"待定"的数值规格里没有，等所有者确认后写回规格。
 
 pub mod aurora;
 pub mod color;
