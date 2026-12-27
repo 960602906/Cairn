@@ -176,7 +176,7 @@ pub mod segmented {
     use super::*;
 
     pub const PADDING_X: Pixels = px(12.);
-    /// 滑动的底板和外框之间的空隙
+    /// 滑动的底板和外框之间的空隙，见规格第 4 节
     pub const INSET: Pixels = px(3.);
 }
 
