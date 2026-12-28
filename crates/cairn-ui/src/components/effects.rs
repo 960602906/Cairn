@@ -1,10 +1,11 @@
-//! 大面积特效的开关点。
+//! 大面积特效的开关点：减少动效和当前档位都从这里管，组件不用知道档位。
 //!
-//! 现在只看减少动效。自动降级（路线文档 M1-05）做好后，把当前档位接到
-//! [`Effect::enabled`]：精简档对扩散环和大面积外发光返回 `false`，静态档全部返回 `false`。
-//! 调用的地方都已经处理了"不显示"的情况，不用再改组件。
+//! 档位怎么划分见设计规格第 8 节，当前是哪一档见 [`crate::aurora::tier`]。
 
 use gpui_kit::App;
+
+use crate::aurora;
+use crate::theme::aurora::Tier;
 
 /// 会让一大片画面重画的特效
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,8 +21,11 @@ pub enum Effect {
 impl Effect {
     /// 现在要不要显示这种特效。[`Effect::Glow`] 关掉时，光直接到位，不做过渡
     pub fn enabled(self, cx: &App) -> bool {
-        match self {
-            Self::Sweep | Self::Ripple | Self::Glow => !cx.reduce_motion(),
-        }
+        // 静态档会打开减少动效，所以这里不用单独判断它
+        !cx.reduce_motion()
+            && match self {
+                Self::Sweep => true,
+                Self::Ripple | Self::Glow => aurora::tier(cx) == Tier::Full,
+            }
     }
 }
