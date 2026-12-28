@@ -53,7 +53,7 @@ impl Brand {
         let large = Logo::new("logo-large", layout::NEW_SESSION_LOGO)
             .ask(ask)
             .glow();
-        sky(point(px(380.), px(0.)))
+        sky(point(px(380.), px(0.)), cx)
             .flex()
             .items_center()
             .justify_between()

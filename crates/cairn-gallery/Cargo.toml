@@ -9,5 +9,18 @@ publish.workspace = true
 cairn-ui.workspace = true
 # profiler 记录每一次重画，用来数静止时有没有多余的帧
 gpui-kit = { workspace = true, features = ["profiler"] }
-# 只用来拼背景贴图的像素；GPUI 接收的就是这个类型，版本要和它一致
-image = { version = "0.25.10", default-features = false }
+log.workspace = true
+serde_json.workspace = true
+# 实测时直接问系统，屏幕上实际换了几次画面
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }

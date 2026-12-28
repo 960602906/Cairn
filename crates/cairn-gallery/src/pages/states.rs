@@ -187,7 +187,7 @@ impl States {
                 ],
                 cx,
             ));
-        sky(point(px(NAME_WIDTH), px(44.)))
+        sky(point(px(NAME_WIDTH), px(44.)), cx)
             .p(space::XL)
             .child(capsules.relative())
             .child(rest.relative())

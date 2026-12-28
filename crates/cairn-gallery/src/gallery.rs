@@ -1,29 +1,28 @@
 //! 陈列页的外壳：左边选页，右边是当前页，左下角是减少动效和静止计帧。
 
+use cairn_ui::aurora::Aurora;
 use cairn_ui::components::{Button, Capsule, Logo, Panel, PanelKind, Segmented};
-use cairn_ui::theme::aurora::AuroraState;
 use cairn_ui::theme::{
     ReduceMotion, TextRoleExt as _, color, layout, reduce_motion_setting,
     set_reduce_motion_setting, space, text,
 };
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    AnyView, Context, Entity, ObjectFit, ScrollHandle, Task, Window, div, img, px, relative,
-};
+use gpui_kit::{AnyView, Context, Entity, ScrollHandle, Task, Window, div, px};
 
 use crate::pages::{
-    Page, brand::Brand, caption, corners::Corners, label, motions::Motions, selection::Selection,
-    states::States,
+    Page, aurora::AuroraPage, brand::Brand, caption, corners::Corners, label, motions::Motions,
+    selection::Selection, states::States,
 };
-use crate::{backdrop, copy, frames};
+use crate::{copy, frames};
 
 pub struct Gallery {
     page: Page,
-    views: [AnyView; 5],
-    scrolls: [ScrollHandle; 5],
+    views: [AnyView; Page::ALL.len()],
+    scrolls: [ScrollHandle; Page::ALL.len()],
     motions: Entity<Motions>,
     selection: Entity<Selection>,
+    aurora: Entity<AuroraPage>,
     counting: Counting,
 }
 
@@ -39,6 +38,7 @@ impl Gallery {
     pub fn new(page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let motions = cx.new(|_| Motions::new());
         let selection = cx.new(|cx| Selection::new(window, cx));
+        let aurora = cx.new(|_| AuroraPage::new());
         Self {
             page,
             views: [
@@ -47,12 +47,23 @@ impl Gallery {
                 cx.new(|_| Corners::new()).into(),
                 selection.clone().into(),
                 cx.new(|_| Brand::new()).into(),
+                aurora.clone().into(),
             ],
             scrolls: std::array::from_fn(|_| ScrollHandle::new()),
             motions,
             selection,
+            aurora,
             counting: Counting::Idle,
         }
+    }
+
+    /// 窗口的最外层是极光，它包着陈列页；极光页要拿到它才能操作
+    pub fn attach(&mut self, aurora: &Entity<Aurora>, cx: &mut Context<Self>) {
+        self.aurora.update(cx, |page, cx| page.attach(aurora, cx));
+    }
+
+    pub fn aurora_page(&self) -> Entity<AuroraPage> {
+        self.aurora.clone()
     }
 
     pub fn open(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -207,36 +218,32 @@ fn side_group(_: &gpui_kit::App) -> gpui_kit::Div {
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let index = self.page as usize;
-        let content = Panel::new(("page", index))
-            .inset(space::SM)
-            .scroll(&self.scrolls[index])
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            // 滚动区会把超出去的光晕切掉，所以留白放在里面
-            .child(
-                div()
-                    .px(space::LG)
-                    .py(space::XL)
-                    .child(self.views[index].clone()),
-            );
+        let view = self.views[index].clone();
+        // 极光页要让出天空，不垫面板
+        let content = if self.page == Page::Aurora {
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(view)
+                .into_any_element()
+        } else {
+            Panel::new(("page", index))
+                .inset(space::SM)
+                .scroll(&self.scrolls[index])
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                // 滚动区会把超出去的光晕切掉，所以留白放在里面
+                .child(div().px(space::LG).py(space::XL).child(view))
+                .into_any_element()
+        };
 
+        // 底色和极光由最外层的 `Aurora` 画
         div()
             .size_full()
-            .relative()
-            .bg(color::GROUND)
             .text_role(text::UI, cx)
             .text_color(color::TEXT)
-            .child(
-                img(backdrop::curtain())
-                    .absolute()
-                    .left(relative(-0.05))
-                    .top(relative(-0.12))
-                    .w(relative(1.1))
-                    .h(relative(1.1))
-                    .object_fit(ObjectFit::Fill)
-                    .opacity(AuroraState::Work.layers(false).work),
-            )
             .child(
                 div()
                     .relative()

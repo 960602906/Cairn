@@ -1,5 +1,6 @@
-//! 陈列页的五页内容。每页是一个独立的视图，播放动作时只重画自己这一页。
+//! 陈列页的六页内容。每页是一个独立的视图，播放动作时只重画自己这一页。
 
+pub mod aurora;
 pub mod brand;
 pub mod corners;
 pub mod motions;
@@ -9,9 +10,9 @@ pub mod states;
 use cairn_ui::theme::aurora::AuroraState;
 use cairn_ui::theme::{TextRoleExt as _, color, radius, space, text};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, FontWeight, ObjectFit, Pixels, Point, SharedString, div, img, px};
+use gpui_kit::{App, Div, FontWeight, Pixels, Point, SharedString, div, px};
 
-use crate::{backdrop, copy};
+use crate::copy;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -21,15 +22,17 @@ pub enum Page {
     Corners,
     Selection,
     Brand,
+    Aurora,
 }
 
 impl Page {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::States,
         Self::Motions,
         Self::Corners,
         Self::Selection,
         Self::Brand,
+        Self::Aurora,
     ];
 
     /// 命令行里的名字
@@ -40,6 +43,7 @@ impl Page {
             Self::Corners => "corners",
             Self::Selection => "selection",
             Self::Brand => "brand",
+            Self::Aurora => "aurora",
         }
     }
 
@@ -87,13 +91,8 @@ pub fn label(content: impl Into<SharedString>, cx: &App) -> Div {
 
 /// 带极光的样例框，给本来就浮在极光上的东西用。极光从左上角的 `offset` 开始铺，
 /// 把没有底板的说明文字让出来
-pub fn sky(offset: Point<Pixels>) -> Div {
-    let aurora = img(backdrop::curtain())
-        .absolute()
-        .inset_0()
-        .size_full()
-        .object_fit(ObjectFit::Fill)
-        .opacity(AuroraState::Work.layers(false).work);
+pub fn sky(offset: Point<Pixels>, cx: &App) -> Div {
+    let aurora = cairn_ui::aurora::still(AuroraState::Work, cx);
     well().relative().overflow_hidden().child(
         div()
             .absolute()

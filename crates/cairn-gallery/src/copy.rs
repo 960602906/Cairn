@@ -8,8 +8,10 @@ use crate::pages::Page;
 
 pub const WINDOW_TITLE: &str = "Cairn 组件陈列";
 pub const BRAND: &str = "Cairn";
-pub const USAGE: &str = "用法：cairn-gallery [--page states|motions|corners|selection|brand]
-                     [--reduce-motion system|on|off] [--count-frames]";
+pub const USAGE: &str = "用法：cairn-gallery [--page states|motions|corners|selection|brand|aurora]
+                     [--reduce-motion system|on|off] [--tier auto|full|lite|static]
+                     [--state idle|work|ask|done|new] [--count-frames] [--bench 结果.json] [--sweep 结果.json]
+                     [--rest 秒数 结果.json]";
 
 pub const PAGES: &str = "页面";
 
@@ -21,6 +23,7 @@ pub const fn page(page: Page) -> (&'static str, &'static str) {
         Page::Corners => ("圆角面板", "滚到哪里都不露直角"),
         Page::Selection => ("选区颜色", "每种文字叠上去的样子"),
         Page::Brand => ("图标与 logo", "界面里的和任务栏上的"),
+        Page::Aurora => ("极光", "五种状态，三个档位"),
     }
 }
 
@@ -236,5 +239,203 @@ pub mod brand {
 
     pub fn pixels(size: u32) -> String {
         size.to_string()
+    }
+}
+
+pub mod aurora {
+    use cairn_ui::aurora::Rung;
+    use cairn_ui::theme::aurora::{AuroraState, Tier};
+
+    pub const STATE: &str = "状态";
+    pub const TIER: &str = "特效档位";
+    pub const READINGS: &str = "实际呈现";
+    pub const LOAD: &str = "模拟显卡吃紧";
+
+    pub const TOUR_BUTTON: &str = "依次演示";
+    pub const STEP: &str = "推进一步";
+    pub const VIEW: &str = "切换画面";
+    pub const READINGS_NOTE: &str = "从这段动画开头数起，画面停了就停在最后的数。";
+
+    /// 依次演示的顺序，照一次任务的过程排
+    pub const TOUR: [AuroraState; 5] = [
+        AuroraState::NewSession,
+        AuroraState::Work,
+        AuroraState::Ask,
+        AuroraState::Done,
+        AuroraState::Idle,
+    ];
+
+    /// 每种状态的名字和一句说明
+    pub const fn state(state: AuroraState) -> (&'static str, &'static str) {
+        match state {
+            AuroraState::Idle => ("空闲", "光压得很低，等你开口。"),
+            AuroraState::Work => ("在推进", "绿色亮起来，每走一步，光带缓缓移一次。"),
+            AuroraState::Ask => ("等你决定", "整片换成玫红，窗口边缘跟着发光。"),
+            AuroraState::Done => ("完成", "先闪亮一次，再安静地落下来。"),
+            AuroraState::NewSession => ("新会话", "光带降下来，整条都看得见。"),
+        }
+    }
+
+    pub fn steps(step: usize) -> String {
+        format!("{step} 步")
+    }
+
+    /// 和 `pages::aurora` 里的设置同一个顺序
+    pub const TIERS: [&str; 4] = ["自动", "完整", "精简", "静态"];
+
+    pub const fn tier(tier: Tier) -> &'static str {
+        match tier {
+            Tier::Full => "两层贴图，换色加平移，特效全开。",
+            Tier::Lite => "只画一层，不平移；没有光幕、扩散环，外发光不做过渡。",
+            Tier::Static => "不画贴图，只留底色和窗口边缘，其他等同减少动效。",
+        }
+    }
+
+    pub const fn rung(rung: Rung) -> &'static str {
+        match rung {
+            Rung::Full => "现在是“完整”。画不动时先缩短平移，再往下降。",
+            Rung::ShortDrift => "现在是“完整”，平移已从 5 秒缩短到 2 秒。",
+            Rung::Lite => "已降到“精简”，不会自己升回去；重新选一次再从头来。",
+            Rung::Static => "已降到“静态”，不会自己升回去；重新选一次再从头来。",
+        }
+    }
+
+    pub const INTERVAL: &str = "帧间隔";
+    pub const MISSED: &str = "漏刷新";
+    pub const CLOCK: &str = "显卡频率";
+    const NOTHING: &str = "–";
+
+    pub fn interval(milliseconds: Option<f32>) -> String {
+        milliseconds.map_or(NOTHING.into(), |value| format!("{value:.1}"))
+    }
+
+    pub fn gpu(milliseconds: Option<f32>) -> String {
+        let spent = |value| format!("毫秒，显卡画 {value:.1}");
+        milliseconds.map_or("毫秒".into(), spent)
+    }
+
+    pub fn share(refreshes: u32, share: f32) -> String {
+        format!("/ {refreshes} 次，{:.1}%", share * 100.)
+    }
+
+    pub fn clock(mhz: Option<u32>) -> String {
+        mhz.map_or(NOTHING.into(), |mhz| mhz.to_string())
+    }
+
+    pub fn clock_max(mhz: Option<u32>) -> String {
+        mhz.map_or("MHz".into(), |mhz| format!("/ {mhz} MHz"))
+    }
+
+    pub fn load(layers: usize) -> String {
+        if layers == 0 {
+            "改成自动档，再一层层加码，直到画不动".into()
+        } else {
+            format!("多画了 {layers} 层看不见的贴图")
+        }
+    }
+
+    pub const LOG_EMPTY: &str = "降档时这里会出现日志。";
+
+    pub const NEW_SESSION: &str = "想从哪里开始？";
+    pub const NEW_SESSION_NOTE: &str = "光幕扫过的那一刻，内容正好换掉。";
+}
+
+/// 命令行里的性能实测
+pub mod bench {
+    use std::path::Path;
+
+    use cairn_ui::aurora::{Clock, Rung};
+    use serde_json::Value;
+
+    use super::*;
+
+    pub fn gpu(name: &str) -> String {
+        format!("显卡：{name}。实测期间请先别动鼠标和键盘")
+    }
+
+    pub fn first_frame(milliseconds: Option<u64>) -> String {
+        let time = milliseconds.map_or("没有测到".into(), |time| format!("{time} 毫秒"));
+        format!("  从启动到第一帧：{time}")
+    }
+
+    pub fn phase(row: &Value) -> String {
+        format!("  {}：{}", text(&row["name"]), numbers(row))
+    }
+
+    pub fn second(second: usize, row: &Value) -> String {
+        format!("  第 {second} 秒：{}", numbers(row))
+    }
+
+    fn numbers(row: &Value) -> String {
+        let (refreshes, missed) = (&row["refreshes"], &row["missed"]);
+        let share = 100. * missed.as_f64().unwrap_or(0.) / refreshes.as_f64().unwrap_or(1.).max(1.);
+        let disturbed = spoiled(row["disturbed"] == true);
+        format!(
+            "漏 {missed} / {refreshes}（{share:.2}%），极光自己数到 {} / {}；\
+             显卡 {} / {} 毫秒，CPU {} / {} 毫秒（中位数 / p99）；频率 {} 到 {} MHz{disturbed}",
+            row["meter"]["missed"],
+            row["meter"]["refreshes"],
+            row["gpu_ms"]["p50"],
+            row["gpu_ms"]["p99"],
+            row["cpu_ms"]["p50"],
+            row["cpu_ms"]["p99"],
+            row["clock_mhz"]["min"],
+            row["clock_mhz"]["max"],
+        )
+    }
+
+    fn text(value: &Value) -> &str {
+        value.as_str().unwrap_or_default()
+    }
+
+    pub fn layers(layers: usize) -> String {
+        format!("多画 {layers} 层")
+    }
+
+    pub fn awake(clock: Option<Clock>) -> String {
+        clock.map_or("读不到显卡频率".into(), |Clock { mhz, max }| {
+            format!("  叫醒显卡之后：{mhz} / {max} MHz")
+        })
+    }
+
+    pub fn stopped(name: &str, after: Duration, disturbed: bool) -> String {
+        let after = after.as_millis();
+        format!("  {name}播完后 {after} 毫秒停止重绘{}", spoiled(disturbed))
+    }
+
+    pub fn demoted(rung: Rung, after: Duration) -> String {
+        format!(
+            "  吃紧 {:.1} 秒：{}",
+            after.as_secs_f32(),
+            super::aurora::rung(rung)
+        )
+    }
+
+    fn spoiled(disturbed: bool) -> &'static str {
+        if disturbed {
+            "；有人动了鼠标或切换了窗口，作废"
+        } else {
+            ""
+        }
+    }
+
+    pub fn resting(rest: Duration) -> String {
+        format!("自动档，静置 {} 秒", rest.as_secs())
+    }
+
+    pub fn after_rest(kept: bool) -> &'static str {
+        if kept {
+            "没有触发降级"
+        } else {
+            "触发了降级"
+        }
+    }
+
+    pub fn saved(path: &Path) -> String {
+        format!("结果写到 {}", path.display())
+    }
+
+    pub fn not_saved(path: &Path, reason: &std::io::Error) -> String {
+        format!("写不了 {}：{reason}", path.display())
     }
 }

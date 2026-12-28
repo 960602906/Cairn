@@ -41,14 +41,18 @@ cargo build --release
 
 ## 组件陈列页
 
-仅开发用，不进发布包。列出每个基础组件的全部状态，可以重播动作、切换减少动效：
+仅开发用，不进发布包。列出每个基础组件的全部状态，可以重播动作、切换减少动效，还能看极光的五种状态和三个特效档位：
 
 ```powershell
 cargo run -p cairn-gallery
 ```
 
-- 直接打开某一页：加 `-- --page states`，另有 `motions`、`corners`、`selection`、`brand`。
-- 数静止时的重画次数：加 `-- --count-frames`，逐页数完后自动退出，约一分半钟。期间不要动鼠标。
+- 直接打开某一页：加 `-- --page states`，另有 `motions`、`corners`、`selection`、`brand`、`aurora`。极光页可以再加 `--state idle|work|ask|done|new` 和 `--tier auto|full|lite|static`。
+- 数静止时的重画次数：加 `-- --count-frames`，逐页数完后自动退出，约一分四十秒。期间不要动鼠标。
+- 实测极光的性能：用 release 版，窗口会最大化，测完自动退出，结果另存成 JSON。期间不要动鼠标和键盘。
+  - `--bench 结果.json`：换色、平移、光幕各漏多少次刷新，播完多久停止重画，约一分钟。
+  - `--sweep 结果.json`：逐级加重显卡负担，看从哪里开始漏，再看自动降级，约一分半钟。
+  - `--rest 300 结果.json`：静置 300 秒后切换状态，看会不会误降级。
 
 ## 应用图标
 
