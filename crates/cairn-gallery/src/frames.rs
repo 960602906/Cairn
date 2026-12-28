@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use cairn_ui::aurora::Aurora;
 use gpui_kit::{AnyWindowHandle, AsyncApp, Entity, FrameEvent, FrameTimingCollector};
 
 use crate::copy;
@@ -29,7 +30,17 @@ pub async fn count_draws(settle: Duration, duration: Duration, cx: &AsyncApp) ->
 }
 
 /// 命令行里的检查：逐页数，最后让一条弧线转着再数一次，证明数法本身是有效的
-pub async fn report(window: AnyWindowHandle, gallery: Entity<Gallery>, cx: &mut AsyncApp) {
+pub async fn report(
+    window: AnyWindowHandle,
+    gallery: Entity<Gallery>,
+    aurora: &Entity<Aurora>,
+    cx: &mut AsyncApp,
+) {
+    // 极光的贴图在后台画，调试版要一秒多，画好后还会亮起来一次。等它停下来再数第一页
+    while !aurora.read_with(cx, |aurora, cx| aurora.is_settled(cx)) {
+        let pause = Duration::from_millis(100);
+        cx.background_executor().timer(pause).await;
+    }
     println!("{}", copy::frames::INTRO);
     for page in Page::ALL {
         gallery.update(cx, |gallery, cx| gallery.open(page, cx));

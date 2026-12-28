@@ -161,7 +161,7 @@ fn main() {
             let gallery = content.downcast::<Gallery>().expect("最外层包着陈列页");
             let checking = options.count_frames || measuring;
             if options.count_frames {
-                frames::report(window, gallery.clone(), cx).await;
+                frames::report(window, gallery.clone(), &aurora, cx).await;
             }
             if measuring {
                 let page = gallery.update(cx, |gallery, cx| {
