@@ -33,6 +33,7 @@ mod guard;
 
 use gpui_kit::App;
 
+pub(crate) use reduce_motion::force_reduce_motion;
 pub use reduce_motion::{
     ReduceMotion, follow_system_settings, reduce_motion_setting, set_reduce_motion_setting,
 };

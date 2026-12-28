@@ -31,6 +31,11 @@ impl ReduceMotion {
 
 impl Global for ReduceMotion {}
 
+/// 特效降到了静态档，不管设置是什么都要减少动效
+struct Forced;
+
+impl Global for Forced {}
+
 /// 当前的设置。要知道现在有没有减少，用 `cx.reduce_motion()`
 pub fn reduce_motion_setting(cx: &App) -> ReduceMotion {
     *cx.global()
@@ -53,10 +58,24 @@ pub fn follow_system_settings<T: 'static>(window: &mut Window, cx: &mut Context<
     .detach();
 }
 
+/// 静态档等同减少动效，由 [`crate::aurora`] 在换档时调用。不改用户的设置，换回来就恢复
+pub(crate) fn force_reduce_motion(forced: bool, cx: &mut App) {
+    if forced == cx.has_global::<Forced>() {
+        return;
+    }
+    if forced {
+        cx.set_global(Forced);
+    } else {
+        cx.remove_global::<Forced>();
+    }
+    refresh(cx);
+}
+
 fn refresh(cx: &mut App) {
     let setting = reduce_motion_setting(cx);
+    // 系统设置照样要读：它有副作用，见 `read_system`
     let reduced = setting.resolve(|| read_system(cx));
-    cx.set_reduce_motion(reduced);
+    cx.set_reduce_motion(reduced || cx.has_global::<Forced>());
 }
 
 /// 系统现在是否要求减少动效

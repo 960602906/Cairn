@@ -2,14 +2,21 @@
 //!
 //! 半透明的底色按极光最亮处叠加后再算。最亮处的依据见设计规格 2.4 节：
 //! 贴图不透明的地方就是该层的纯色，再乘上这个状态的图层不透明度。
+//! 贴图里真的没有更亮的像素，由 `aurora::texture` 里的测试保证。
+//!
+//! 三个档位、减少动效开和关、五种状态以及它们之间过渡的每一刻都算在内。
 //!
 //! 看全部结果：`cargo test -p cairn-ui contrast -- --nocapture`
 
+use std::collections::HashSet;
+
 use gpui_kit::{Hsla, Rgba};
 
-use super::aurora::{AuroraState, DONE_FLASH_PEAK, Layers};
+use super::aurora::{AuroraState, Layers, Tier};
 use super::color::*;
 use super::control::{button, capsule, disabled, keycap, row, status, step, tag};
+
+use crate::aurora::transition;
 
 const MINIMUM: f32 = 4.5;
 
@@ -21,26 +28,44 @@ struct Group {
     background: &'static str,
     ratio: f32,
     /// 比值最低时的极光状态，底色不透明时没有
-    state: Option<&'static str>,
+    state: Option<String>,
 }
 
-/// 极光在各状态下最亮的样子
-fn backdrops() -> impl Iterator<Item = (&'static str, Rgba)> {
-    let state = |state: AuroraState| (name(state), state.layers(false));
-    let flash = Layers {
-        work: DONE_FLASH_PEAK,
-        ask: 0.,
-    };
-    AuroraState::ALL
-        .map(state)
+/// 档位，以及有没有减少动效
+type Setting = (Tier, bool);
+
+fn settings() -> impl Iterator<Item = Setting> {
+    let reduced = [false, true];
+    Tier::ALL
         .into_iter()
-        .chain([("完成闪亮", flash)])
-        .map(|(name, Layers { work, ask })| {
-            let layers = [WORK.opacity(work), ASK.opacity(ask)];
-            (name, stack(GROUND.into(), &layers))
-        })
+        .flat_map(move |tier| reduced.map(|reduced| (tier, reduced)))
 }
 
+/// 极光可能出现的每一种亮度，按最亮处算
+fn backdrops((tier, reduced): Setting) -> Vec<(String, Rgba)> {
+    let mut seen = HashSet::new();
+    let mut backdrops = Vec::new();
+    // 先放五种状态本身，再放它们之间的过渡，这样比值最低的一组优先报状态的名字
+    let states = AuroraState::ALL;
+    let steady = states.map(|state| (state, state));
+    let changes = states.map(|from| states.map(|to| (from, to)));
+    for (from, to) in steady.into_iter().chain(changes.into_iter().flatten()) {
+        for (time, Layers { work, ask }) in transition(from, to, tier, reduced) {
+            // 差别小于千分之一的只算一次
+            if !seen.insert([work, ask].map(|opacity| (opacity * 1000.).round() as u32)) {
+                continue;
+            }
+            let name = if from == to {
+                name(to).to_owned()
+            } else {
+                format!("{}到{}，第 {time} 毫秒", name(from), name(to))
+            };
+            let layers = [WORK.opacity(work), ASK.opacity(ask)];
+            backdrops.push((name, stack(GROUND.into(), &layers)));
+        }
+    }
+    backdrops
+}
 fn name(state: AuroraState) -> &'static str {
     match state {
         AuroraState::Idle => "空闲",
@@ -186,7 +211,7 @@ fn controls() -> Vec<Row> {
     rows
 }
 
-fn groups() -> Vec<Group> {
+fn groups(setting: Setting) -> Vec<Group> {
     use syntax::*;
     let texts = [("text", TEXT), ("text-2", TEXT_2), ("text-3", TEXT_3)];
     let side_texts = [
@@ -290,19 +315,21 @@ fn groups() -> Vec<Group> {
 
     let table = [table, controls()].concat();
 
+    let backdrops = backdrops(setting);
     let mut groups = Vec::new();
     for (background, layers, texts) in &table {
         let opaque = layers[0].a == 1.;
         for (text, color) in texts {
-            let (ratio, state) = backdrops()
-                .map(|(state, backdrop)| (ratio(*color, stack(backdrop, layers)), state))
+            let (ratio, state) = backdrops
+                .iter()
+                .map(|(state, backdrop)| (ratio(*color, stack(*backdrop, layers)), state))
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .unwrap();
             groups.push(Group {
                 text,
                 background,
                 ratio,
-                state: (!opaque).then_some(state),
+                state: (!opaque).then(|| state.clone()),
             });
         }
     }
@@ -311,24 +338,27 @@ fn groups() -> Vec<Group> {
 
 #[test]
 fn text_is_readable_on_every_background() {
-    let mut groups = groups();
-    groups.sort_by(|a, b| a.ratio.total_cmp(&b.ratio));
-    let rows = groups.iter().map(|group| {
-        let Group {
-            text,
-            background,
-            ratio,
-            state,
-        } = group;
-        let state = state.map_or(String::new(), |state| format!("（{state}）"));
-        format!("{ratio:6.2}  {text} / {background}{state}\n")
-    });
-    println!("共 {} 组\n{}", groups.len(), rows.collect::<String>());
-
-    let low = groups.iter().filter(|group| group.ratio < MINIMUM).count();
+    let mut low = 0;
+    for (tier, reduced) in settings() {
+        let mut groups = groups((tier, reduced));
+        groups.sort_by(|a, b| a.ratio.total_cmp(&b.ratio));
+        let motion = if reduced { "，减少动效" } else { "" };
+        println!("{tier:?}{motion}：{} 组，由低到高", groups.len());
+        for group in &groups {
+            let Group {
+                text,
+                background,
+                ratio,
+                state,
+            } = group;
+            let state = state.as_ref();
+            let state = state.map_or(String::new(), |state| format!("（{state}）"));
+            println!("{ratio:6.2}  {text} / {background}{state}");
+        }
+        low += groups.iter().filter(|group| group.ratio < MINIMUM).count();
+    }
     assert_eq!(low, 0, "有 {low} 组低于 {MINIMUM}，见上面的列表");
 }
-
 #[test]
 fn ratio_matches_known_values() {
     let (black, white) = (gpui_kit::black(), gpui_kit::white());
@@ -337,4 +367,25 @@ fn ratio_matches_known_values() {
     // 半透明叠加：黑底上盖一半的白，得到中灰
     let gray = stack(black.into(), &[white.opacity(0.5)]);
     assert!((gray.r - 0.5).abs() < 1e-4);
+}
+
+/// 该算的都算到了：每一档的最终样子、完成时的闪亮、两层都亮着的中途
+#[test]
+fn backdrops_cover_tiers_and_transitions() {
+    let covers = |setting: Setting, work: f32, ask: f32| {
+        let expected = stack(GROUND.into(), &[WORK.opacity(work), ASK.opacity(ask)]);
+        backdrops(setting).iter().any(|(_, backdrop)| {
+            let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+            near(backdrop.r, expected.r) && near(backdrop.g, expected.g)
+        })
+    };
+    assert_eq!(settings().count(), 6);
+    for (tier, reduced) in settings() {
+        for state in AuroraState::ALL {
+            let Layers { work, ask } = state.layers_at(tier, reduced);
+            assert!(covers((tier, reduced), work, ask), "{state:?} {tier:?}");
+        }
+    }
+    assert!(covers((Tier::Full, false), 1., 0.));
+    assert!(covers((Tier::Full, false), 0.455, 0.475));
 }

@@ -9,7 +9,19 @@ publish.workspace = true
 cairn-protocol.workspace = true
 cairn-session.workspace = true
 gpui-kit.workspace = true
+image.workspace = true
+log.workspace = true
 serde_json.workspace = true
+# 读显卡的频率和用时，判断是不是真的画不动
+windows = { workspace = true, features = [
+    "Wdk_Graphics_Direct3D",
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

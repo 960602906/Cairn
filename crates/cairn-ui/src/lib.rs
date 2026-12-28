@@ -5,5 +5,6 @@
 use cairn_protocol as _;
 use cairn_session as _;
 
+pub mod aurora;
 pub mod components;
 pub mod theme;

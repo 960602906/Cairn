@@ -50,6 +50,12 @@ impl Motion {
         unless_reduced(self.duration, cx.reduce_motion())
     }
 
+    /// 延迟和时长一起取。给不经过 `cx` 就能算的地方用，规则一样
+    pub(crate) fn timing(&self, reduced: bool) -> (Duration, Duration) {
+        let time = |time| unless_reduced(time, reduced);
+        (time(self.delay), time(self.duration))
+    }
+
     pub fn easing(&self) -> &Easing {
         &self.easing
     }
@@ -188,6 +194,8 @@ motions! {
     AURORA_EDGE = Motion::new(900, Easing::Ease);
     /// 每推进一步，贴图平移一次
     AURORA_DRIFT = Motion::new(5000, bezier(0.35, 0., 0.25, 1.));
+    /// 显卡吃紧时先换成这个短的，还不够才降档，见规格第 8 节
+    AURORA_DRIFT_SHORT = Motion::new(2000, bezier(0.35, 0., 0.25, 1.));
 
     /// logo 圆点随状态变色
     LOGO_DOT = Motion::new(450, Easing::Ease);
