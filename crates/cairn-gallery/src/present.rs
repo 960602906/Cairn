@@ -39,6 +39,7 @@ static LOG: Mutex<Log> = Mutex::new(Log {
     first: 1,
     frames: Vec::new(),
     shown: Vec::new(),
+    restart: false,
 });
 
 struct Log {
@@ -48,6 +49,8 @@ struct Log {
     frames: Vec<(Instant, Option<Instant>)>,
     /// 每次换画面一条
     shown: Vec<DXGI_FRAME_STATISTICS>,
+    /// 下一张新画面到了，就丢掉它前面的
+    restart: bool,
 }
 
 struct GpuSignal {
@@ -106,6 +109,9 @@ fn watch_screen(swap_chain: IDXGISwapChain) {
             }
             let last = log.shown.last().map(|shown| shown.PresentRefreshCount);
             if last != Some(statistics.PresentRefreshCount) {
+                if std::mem::take(&mut log.restart) {
+                    log.shown.clear();
+                }
                 log.shown.push(statistics);
             }
         }
@@ -219,6 +225,11 @@ pub fn first_frame() -> Option<Duration> {
     let ticks = |time: FILETIME| (time.dwHighDateTime as u64) << 32 | time.dwLowDateTime as u64;
     let age = Duration::from_nanos((ticks(now) - ticks(created)) * 100);
     Some(age.saturating_sub(submitted.elapsed()))
+}
+
+/// 从下一张新画面记起。静置之后用它，不然静置时空着的刷新会算成漏掉的
+pub fn restart() {
+    LOG.lock().unwrap().restart = true;
 }
 
 /// 取走到目前为止的记录。最后一次换画面留给下一段当起点

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use cairn_ui::aurora::{
-    self, Aurora, Readings, Rung, Scene, TierSetting, rung, set_tier_setting, tier_setting,
+    self, Aurora, Clock, Readings, Rung, Scene, TierSetting, rung, set_tier_setting, tier_setting,
 };
 use cairn_ui::components::{
     Button, Logo, Panel, PanelKind, Segmented, Status, StatusCapsule, Switch,
@@ -347,7 +347,14 @@ impl AuroraPage {
                         words::CLOCK,
                     )),
             )
-            .child(note(words::READINGS_NOTE, cx))
+            .child(note(
+                if clock.is_none_or(Clock::is_awake) {
+                    words::READINGS_NOTE
+                } else {
+                    words::ASLEEP_NOTE
+                },
+                cx,
+            ))
     }
 
     fn tier_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -379,7 +386,7 @@ impl AuroraPage {
 
     fn load_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
-        let lines = logger::recent(3);
+        let lines = logger::recent(LOG_LINES);
         let log = if lines.is_empty() {
             vec![note(words::LOG_EMPTY, cx)]
         } else {
@@ -404,7 +411,16 @@ impl AuroraPage {
                     )
                     .child(note(words::load(self.load), cx)),
             )
-            .child(div().flex().flex_col().w_full().min_w_0().children(log))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .min_w_0()
+                    // 先把位置留够，日志一条条出现时上面的天空不会跟着缩
+                    .min_h(text::CAPTION.line_height * LOG_LINES as f32)
+                    .children(log),
+            )
     }
 
     /// 压在显卡上的重量：几乎全透明的整页贴图，看不见，但每一层都要画
@@ -417,6 +433,8 @@ impl AuroraPage {
     }
 }
 
+/// 一次从完整降到静态正好三条
+const LOG_LINES: usize = 3;
 /// 依次演示时每种状态停多久
 const TOUR_STOP: Duration = Duration::from_millis(2600);
 /// 每次加多少层，最多多少层

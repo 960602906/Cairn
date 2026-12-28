@@ -166,6 +166,8 @@ impl Bench {
         self.begin(cx);
         sleep(rest, cx).await;
         let resting = self.end(cx);
+        // `begin` 会先取走旧的记录，静置那一段也就跟着丢掉
+        present::restart();
         let mut seconds = Vec::new();
         for second in 0..12 {
             // 每 3 秒推进一次，让画面一直动着，够判断两回
@@ -351,7 +353,11 @@ impl Bench {
             "refreshes": shown.refreshes,
             "missed": shown.missed,
             "longest_miss": shown.longest,
-            "meter": { "refreshes": readings.refreshes, "missed": readings.missed },
+            "meter": {
+                "refreshes": readings.refreshes,
+                "missed": readings.missed,
+                "gpu_ms": readings.gpu().map(|time| (millis(time) * 100.).round() / 100.),
+            },
             "gpu_ms": spread(shown.gpu),
             "cpu_ms": spread(cpu),
             "clock_mhz": { "min": clock(0.), "median": clock(0.5), "max": clock(1.) },

@@ -255,6 +255,7 @@ pub mod aurora {
     pub const STEP: &str = "推进一步";
     pub const VIEW: &str = "切换画面";
     pub const READINGS_NOTE: &str = "从这段动画开头数起，画面停了就停在最后的数。";
+    pub const ASLEEP_NOTE: &str = "显卡还停在低频，这时漏得多不算画不动。";
 
     /// 依次演示的顺序，照一次任务的过程排
     pub const TOUR: [AuroraState; 5] = [
@@ -371,10 +372,11 @@ pub mod bench {
         let share = 100. * missed.as_f64().unwrap_or(0.) / refreshes.as_f64().unwrap_or(1.).max(1.);
         let disturbed = spoiled(row["disturbed"] == true);
         format!(
-            "漏 {missed} / {refreshes}（{share:.2}%），极光自己数到 {} / {}；\
+            "漏 {missed} / {refreshes}（{share:.2}%），极光自己数到 {} / {}，每帧占用 {} 毫秒；\
              显卡 {} / {} 毫秒，CPU {} / {} 毫秒（中位数 / p99）；频率 {} 到 {} MHz{disturbed}",
             row["meter"]["missed"],
             row["meter"]["refreshes"],
+            row["meter"]["gpu_ms"],
             row["gpu_ms"]["p50"],
             row["gpu_ms"]["p99"],
             row["cpu_ms"]["p50"],
