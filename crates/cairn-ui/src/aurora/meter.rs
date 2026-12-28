@@ -6,6 +6,7 @@
 //! - 隔了不止一次刷新才叫到：这一帧算得太久，或者显卡积压太多，提交被堵住了。
 //! - 显卡画这一帧用的时间超过 [`DEADLINE`]：提交没有被堵，可是系统合成桌面时它还没画完，
 //!   屏幕上只好再放一次旧画面。只看第一件会漏掉这一种，而它才是最常见的。
+//!   迟到的画面下一次刷新就会换上，所以连着几帧都超时，隔一帧算一次。
 
 use std::time::{Duration, Instant};
 
@@ -63,6 +64,8 @@ pub(super) struct Meter {
     last: Option<Instant>,
     /// 上次看到的显卡累计用时
     busy: Option<Duration>,
+    /// 上一帧因为超时算过一次漏
+    late: bool,
     /// 已经约好下一次刷新时叫
     waiting: bool,
     /// 刚恢复，还要跳过几次刷新
@@ -96,6 +99,7 @@ impl Meter {
             self.batch = None;
             self.last = Some(now);
             self.busy = None;
+            self.late = false;
         }
         self.waiting = true;
         true
@@ -118,8 +122,8 @@ impl Meter {
         let used = busy
             .zip(std::mem::replace(&mut self.busy, busy))
             .map_or(Duration::ZERO, |(now, before)| now.saturating_sub(before));
-        let late = used.as_secs_f32() > refresh.as_secs_f32() * DEADLINE;
-        let missed = (refreshes - 1).max(u32::from(late));
+        self.late = !self.late && used.as_secs_f32() > refresh.as_secs_f32() * DEADLINE;
+        let missed = (refreshes - 1).max(u32::from(self.late));
         self.readings.frames += 1;
         self.readings.busy += used;
         self.readings.refreshes += refreshes;
@@ -216,7 +220,7 @@ mod tests {
         fake.gpu = Duration::from_millis(13);
         fake.draw(101, 1, AWAKE);
         let readings = fake.meter.readings();
-        assert_eq!((readings.refreshes, readings.missed), (101, 100));
+        assert_eq!((readings.refreshes, readings.missed), (101, 50));
         fake.draw(1500, 1, AWAKE);
         assert_eq!(fake.governor.rung(), Rung::Static);
 

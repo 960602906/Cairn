@@ -67,11 +67,11 @@ pub(super) fn record(batch: Batch, cx: &mut App) {
     };
     // 正式的日志由路线文档 M1-10 接上，这里只管写
     log::warn!(
-        "显卡吃紧，特效从{}降到{}：{} 次刷新里漏了 {} 次，核心频率 {} MHz",
+        "显卡吃紧，特效从{}降到{}（漏 {} / {} 次，{} MHz）",
         name(demotion.from),
         name(demotion.to),
-        demotion.refreshes,
         demotion.missed,
+        demotion.refreshes,
         batch.clocks[1].map_or(0, |clock| clock.mhz),
     );
     apply(cx);

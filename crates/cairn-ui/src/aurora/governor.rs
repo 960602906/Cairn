@@ -14,8 +14,6 @@ const WINDOW: u32 = 300;
 const LIMIT: f32 = 0.01;
 /// 连续两次吃紧才降；超过这个比例时一次就降
 const SEVERE: f32 = 0.10;
-/// 核心频率到了最高值的这个比例，才算升上来了。参考机稳定运行时在 81% 以上，空闲时 15%
-const AWAKE: f32 = 0.60;
 
 /// 降到了哪一步。先缩短平移，还不够才降档位
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,8 +78,8 @@ impl Governor {
 
     /// 记下一小段。频率读不到或者没升上来的，整段不算
     pub fn record(&mut self, batch: Batch) -> Option<Demotion> {
-        let awake = |clock: &Option<Clock>| clock.is_some_and(|clock| clock.ratio() >= AWAKE);
-        if !batch.clocks.iter().all(awake) {
+        let awake = |clock: Option<Clock>| clock.is_some_and(Clock::is_awake);
+        if !batch.clocks.into_iter().all(awake) {
             return None;
         }
         self.refreshes += batch.refreshes;

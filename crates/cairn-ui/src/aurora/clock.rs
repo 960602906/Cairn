@@ -28,6 +28,12 @@ impl Clock {
     pub fn ratio(self) -> f32 {
         self.mhz as f32 / self.max as f32
     }
+
+    /// 频率升上来了没有。参考机稳定运行时在最高值的 81% 以上，空闲时 15%
+    pub fn is_awake(self) -> bool {
+        const AWAKE: f32 = 0.60;
+        self.ratio() >= AWAKE
+    }
 }
 
 /// 打开着的显卡，用完自动关上
