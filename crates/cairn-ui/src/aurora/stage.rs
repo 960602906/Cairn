@@ -524,7 +524,7 @@ mod tests {
         assert!(stage.at(start + ms(1000)).layers.ask < 0.95);
     }
 
-    /// 规格第 7 节：减少动效时一步到位，没有位移和光幕；静态档也一样
+    /// 规格第 7 节：减少动效时极光和边缘光当场换到新颜色，没有位移和光幕；静态档也一样
     #[test]
     fn reduced_motion_and_static_tier_never_move() {
         let start = Instant::now();
@@ -545,6 +545,7 @@ mod tests {
                 let shown = stage.at(start);
                 assert!(!shown.moving, "{mode:?} {state:?}");
                 assert_eq!(shown.layers, state.layers_at(mode.tier, true));
+                assert_eq!(shown.edge, state.edge());
                 assert_eq!((shown.drift, shown.curtain), (0., None));
             }
         }

@@ -114,6 +114,11 @@ impl Aurora {
         self.stage.at(cx.background_executor().now()).moving
     }
 
+    /// 开发工具用：贴图已经亮起来，也没有东西在播。静态档不画贴图，不用等它
+    pub fn is_settled(&self, cx: &App) -> bool {
+        (self.lit == Lit::Yes || tier(cx) == Tier::Static) && !self.is_moving(cx)
+    }
+
     /// 开发工具用：一直测漏刷新，不管是不是自动档。测本身不会引起重画
     pub fn watch(&mut self, watched: bool) {
         self.watched = watched;

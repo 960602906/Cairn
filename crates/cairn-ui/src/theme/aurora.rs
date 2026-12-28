@@ -116,12 +116,13 @@ impl AuroraState {
 
     pub const fn layers(self, reduced: bool) -> Layers {
         let (work, ask) = match (self, reduced) {
+            (Self::Idle, true) => (0.20, 0.),
             (Self::Work, true) => (0.30, 0.),
             (Self::Ask, true) => (0.06, 0.34),
             (Self::NewSession, true) => (0.50, 0.),
-            // 这两个状态在减少动效时和平时一样
-            (Self::Idle, _) => (0.34, 0.),
+            // 完成在减少动效时和平时一样
             (Self::Done, _) => (0.55, 0.),
+            (Self::Idle, false) => (0.34, 0.),
             (Self::Work, false) => (0.85, 0.),
             (Self::Ask, false) => (0.06, 0.95),
             (Self::NewSession, false) => (1., 0.),
@@ -254,11 +255,12 @@ mod tests {
     #[test]
     fn reduced_motion_dims_the_aurora() {
         use AuroraState::*;
+        assert_eq!(Idle.layers(true).work, 0.20);
         assert_eq!(Work.layers(true).work, 0.30);
         assert_eq!(Ask.layers(true).ask, 0.34);
         assert_eq!(NewSession.layers(true).work, 0.50);
-        assert_eq!(Idle.layers(true), Idle.layers(false));
         assert_eq!(Done.layers(true), Done.layers(false));
+        assert_eq!(Idle.layers(false).work, 0.34);
         for state in AuroraState::ALL {
             let (normal, reduced) = (state.layers(false), state.layers(true));
             assert!(reduced.work <= normal.work && reduced.ask <= normal.ask);

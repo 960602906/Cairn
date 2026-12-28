@@ -77,6 +77,28 @@ fn every_change_plays_once_and_stops(cx: &mut TestAppContext) {
     assert_eq!(play(cx), Duration::ZERO);
 }
 
+/// 贴图来晚了，渐渐亮起来一次才算停当；静态档没有贴图，不用等
+#[gpui_kit::test]
+fn late_textures_settle_after_one_fade(cx: &mut TestAppContext) {
+    let (aurora, cx) = open(cx);
+    let settled =
+        |cx: &mut VisualTestContext| aurora.read_with(cx, |aurora, cx| aurora.is_settled(cx));
+    assert!(!settled(cx), "还没有贴图");
+    cx.update(|_, cx| set_tier_setting(TierSetting::Fixed(Tier::Static), cx));
+    assert!(settled(cx));
+
+    cx.update(|_, cx| {
+        init(cx);
+        set_tier_setting(TierSetting::Fixed(Tier::Full), cx);
+    });
+    assert!(!settled(cx), "贴图还在画");
+    cx.run_until_parked();
+    assert!(!settled(cx), "正在亮起来");
+    let elapsed = play(cx);
+    assert!(elapsed >= Duration::from_millis(1100), "{elapsed:?}");
+    assert!(settled(cx));
+}
+
 /// 减少动效、静态档：换状态一帧到位
 #[gpui_kit::test]
 fn still_modes_ask_for_no_frames(cx: &mut TestAppContext) {
